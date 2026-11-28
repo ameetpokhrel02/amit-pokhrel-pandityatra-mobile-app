@@ -6,10 +6,18 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "android": {
+        "credentialsSource": "remote",
+        "buildType": "apk"
+      }
     },
     "preview": {
       "distribution": "internal",
+      "android": {
+        "credentialsSource": "remote",
+        "buildType": "apk"
+      },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://amit-pokhrel-pandityatra.onrender.com/api/",
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com"
@@ -17,6 +25,10 @@
     },
     "production": {
       "autoIncrement": true,
+      "android": {
+        "credentialsSource": "remote",
+        "buildType": "app-bundle"
+      },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://amit-pokhrel-pandityatra.onrender.com/api/",
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com"
