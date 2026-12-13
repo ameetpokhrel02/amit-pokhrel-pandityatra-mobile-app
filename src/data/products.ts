@@ -6,5 +6,6 @@ export interface Product {
   image: string;
   description?: string;
   recommended?: boolean;
+  quantity?: number;
 }
 

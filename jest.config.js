@@ -21,6 +21,7 @@ module.exports = {
     '^@react-native-google-signin/google-signin$': '<rootDir>/__mocks__/@react-native-google-signin.js',
     '^socket.io-client$': '<rootDir>/__mocks__/socket.io-client.js',
     '^react-native-webrtc$': '<rootDir>/__mocks__/react-native-webrtc.js',
+    '^test-renderer$': 'react-test-renderer',
   },
   testMatch: [
     '**/__tests__/**/*.test.[jt]s?(x)',

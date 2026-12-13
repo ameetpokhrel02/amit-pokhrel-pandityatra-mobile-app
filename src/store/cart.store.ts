@@ -46,13 +46,14 @@ export const useCartStore = create<CartState>()(
     }
 
     // 2. Update local state
+    const addQty = product.quantity && product.quantity > 0 ? product.quantity : 1;
     let newItems;
     if (existingItem) {
       newItems = items.map(item =>
-        String(item.id) === String(product.id) ? { ...item, quantity: item.quantity + 1 } : item
+        String(item.id) === String(product.id) ? { ...item, quantity: item.quantity + addQty } : item
       );
     } else {
-      newItems = [...items, { ...product, quantity: 1 }];
+      newItems = [...items, { ...product, quantity: addQty }];
     }
     
     set({ 
