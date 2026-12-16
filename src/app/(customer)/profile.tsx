@@ -21,7 +21,7 @@ import { useTheme } from '@/store/ThemeContext';
 import { useAuthStore } from '@/store/auth.store';
 import { useLocationStore } from '@/store/location.store';
 import { listBookings } from '@/services/booking.service';
-import { fetchMyOrders } from '@/services/samagri.service';
+import { myOrders } from '@/services/samagri.service';
 import { getImageUrl } from '@/utils/image';
 
 export default function ProfileScreen() {
@@ -34,7 +34,6 @@ export default function ProfileScreen() {
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [upcomingCount, setUpcomingCount] = useState(0);
   const [activeOrdersCount, setActiveOrdersCount] = useState(0);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
@@ -56,7 +55,7 @@ export default function ProfileScreen() {
 
       const [bookingsResponse, ordersResponse] = await Promise.all([
         listBookings().catch(() => null),
-        fetchMyOrders().catch(() => null),
+        myOrders().catch(() => null),
       ]);
 
       if (bookingsResponse) {
@@ -76,9 +75,10 @@ export default function ProfileScreen() {
       }
 
       if (ordersResponse) {
-        const ordersArr = Array.isArray(ordersResponse)
-          ? ordersResponse
-          : (ordersResponse as any)?.results || [];
+        const ordersRaw = ordersResponse?.data || ordersResponse;
+        const ordersArr = Array.isArray(ordersRaw)
+          ? ordersRaw
+          : ordersRaw?.results || [];
         const inTransit = ordersArr.filter(
           (o: any) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
         );
@@ -127,7 +127,6 @@ export default function ProfileScreen() {
   const handleDeleteAccount = async () => {
     try {
       setShowDeleteModal(false);
-      setLoading(true);
       await import('@/services/auth.service').then((m) => m.deleteProfile());
       await logout();
       Toast.show({
@@ -142,8 +141,6 @@ export default function ProfileScreen() {
         text1: 'Delete failed',
         text2: error?.message || 'Failed to delete account.',
       });
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -342,15 +339,14 @@ export default function ProfileScreen() {
 
       <LogoutModal
         visible={showLogoutModal}
-        onCancel={() => setShowLogoutModal(false)}
+        onClose={() => setShowLogoutModal(false)}
         onConfirm={handleLogout}
       />
 
       <DeleteAccountModal
         visible={showDeleteModal}
-        onCancel={() => setShowDeleteModal(false)}
+        onClose={() => setShowDeleteModal(false)}
         onConfirm={handleDeleteAccount}
-        isLoading={loading}
       />
     </SafeAreaView>
   );

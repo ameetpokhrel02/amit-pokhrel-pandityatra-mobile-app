@@ -23,8 +23,16 @@ module.exports = ({ config }) => {
     return [[GOOGLE_SIGNIN_PLUGIN, { iosUrlScheme: reverseClientId(iosClientId) }]];
   });
 
+  const isProdProfile =
+    process.env.EAS_BUILD_PROFILE === 'production' ||
+    process.env.EXPO_PUBLIC_APP_ENV === 'production';
+
   return {
     ...config,
+    android: {
+      ...config.android,
+      usesCleartextTraffic: !isProdProfile,
+    },
     plugins,
     extra: {
       ...config.extra,
