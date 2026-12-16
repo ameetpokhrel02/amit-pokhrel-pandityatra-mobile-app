@@ -1,478 +1,514 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, Switch, TouchableOpacity, Image, Alert, TextInput, ScrollView } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  StatusBar,
+} from 'react-native';
+import { Image } from 'expo-image';
 import Toast from 'react-native-toast-message';
-import { Button } from '@/components/ui/Button';
-import { LogoutModal } from '@/components/ui/LogoutModal';
-import { DeleteAccountModal } from '@/components/ui/DeleteAccountModal';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useTheme } from '@/store/ThemeContext';
-import { useAuthStore } from '@/store/auth.store';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as ImagePicker from 'expo-image-picker';
 
-import { getProfile } from '@/services/auth.service';
+import { LogoutModal } from '@/components/ui/LogoutModal';
+import { DeleteAccountModal } from '@/components/ui/DeleteAccountModal';
+import { useTheme } from '@/store/ThemeContext';
+import { useAuthStore } from '@/store/auth.store';
+import { useLocationStore } from '@/store/location.store';
 import { listBookings } from '@/services/booking.service';
+import { fetchMyOrders } from '@/services/samagri.service';
 import { getImageUrl } from '@/utils/image';
-import { useCurrencyStore } from '@/store/currency.store';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function ProfileScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { theme, setMode, colors } = useTheme();
+  const { theme, colors } = useTheme();
   const { user, logout, isAuthenticated, syncProfile } = useAuthStore();
+  const { countryName } = useLocationStore();
   const { t, i18n } = useTranslation();
   const isDark = theme === 'dark';
+
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [upcomingCount, setUpcomingCount] = useState(0);
+  const [activeOrdersCount, setActiveOrdersCount] = useState(0);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
 
-  const { currency, setCurrency, fetchExchangeRate } = useCurrencyStore();
+  const bgPaper = isDark ? colors.background : '#FAF7F2';
+  const cardBg = isDark ? colors.card : '#FFFFFF';
+  const borderSand = isDark ? colors.border : '#E6DFD3';
+  const dividerSand = isDark ? colors.border : '#F3EDE4';
+  const textCharcoal = isDark ? colors.text : '#231F1A';
+  const textMuted = isDark ? colors.text + '80' : '#6E6456';
+  const sectionLabelColor = isDark ? colors.text + '70' : '#7D7263';
+  const accentTerracotta = '#D95D39';
+  const iconTint = isDark ? accentTerracotta + '20' : '#FDF3EF';
 
-  useEffect(() => {
-    fetchExchangeRate();
-  }, []);
-
-  useEffect(() => {
-    // Only fetch profile data if the user is authenticated
+  const loadProfileMetrics = useCallback(async () => {
     if (!isAuthenticated) return;
+    try {
+      await syncProfile();
 
-    const loadData = async () => {
-      try {
-        setLoading(true);
-        // Use store's syncProfile for user data
-        await syncProfile();
-        
-        // Use bookings for pending review count
-        const bookingsResponse = await listBookings();
+      const [bookingsResponse, ordersResponse] = await Promise.all([
+        listBookings().catch(() => null),
+        fetchMyOrders().catch(() => null),
+      ]);
+
+      if (bookingsResponse) {
         const bookingsRaw = bookingsResponse?.data || bookingsResponse;
-        const bookingsData = Array.isArray(bookingsRaw) ? bookingsRaw : (bookingsRaw?.results || []);
+        const bookingsData = Array.isArray(bookingsRaw)
+          ? bookingsRaw
+          : bookingsRaw?.results || [];
 
-        const pending = bookingsData.filter((b: any) => b.status === 'COMPLETED' && !b.is_reviewed);
-        setPendingReviewCount(pending.length);
-      } catch (error) {
-        console.error('Error loading profile data:', error);
-      } finally {
-        setLoading(false);
+        const upcoming = bookingsData.filter(
+          (b: any) => b.status === 'PENDING' || b.status === 'CONFIRMED' || b.status === 'ACCEPTED'
+        );
+        const pendingReviews = bookingsData.filter(
+          (b: any) => b.status === 'COMPLETED' && !b.is_reviewed
+        );
+        setUpcomingCount(upcoming.length);
+        setPendingReviewCount(pendingReviews.length);
       }
-    };
 
-    loadData();
+      if (ordersResponse) {
+        const ordersArr = Array.isArray(ordersResponse)
+          ? ordersResponse
+          : (ordersResponse as any)?.results || [];
+        const inTransit = ordersArr.filter(
+          (o: any) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED'
+        );
+        setActiveOrdersCount(inTransit.length);
+      }
+    } catch (error) {
+      console.warn('Error loading profile metrics:', error);
+    }
   }, [isAuthenticated, syncProfile]);
 
-  // Refetch on focus
   useFocusEffect(
     useCallback(() => {
-      if (!isAuthenticated) return;
-      
-      const reload = async () => {
-        try {
-          await syncProfile();
-          const bookingsResponse = await listBookings();
-          const bookingsRaw = bookingsResponse?.data || bookingsResponse;
-          const bookingsData = Array.isArray(bookingsRaw) ? bookingsRaw : (bookingsRaw?.results || []);
-          const pending = bookingsData.filter((b: any) => b.status === 'COMPLETED' && !b.is_reviewed);
-          setPendingReviewCount(pending.length);
-        } catch (e) {
-          console.warn('Profile sync failed on focus', e);
-        }
-      };
-      reload();
-    }, [isAuthenticated, syncProfile])
+      loadProfileMetrics();
+    }, [loadProfileMetrics])
   );
-
-  const toggleTheme = () => {
-    setMode(isDark ? 'light' : 'dark');
-  };
 
   const toggleLanguage = async () => {
     const newLang = i18n.language === 'en' ? 'np' : 'en';
-    i18n.changeLanguage(newLang);
+    await i18n.changeLanguage(newLang);
     await AsyncStorage.setItem('language', newLang);
+    Toast.show({
+      type: 'success',
+      text1: newLang === 'en' ? 'Language: English' : 'भाषा: नेपाली',
+    });
   };
 
   const handleLogout = async () => {
     try {
       setShowLogoutModal(false);
       await logout();
-      Toast.show({ type: 'success', text1: 'Logged out', text2: 'You have been signed out successfully.' });
+      Toast.show({
+        type: 'success',
+        text1: 'Logged out',
+        text2: 'You have been signed out successfully.',
+      });
       router.replace('/(public)/role-selection');
     } catch (error: any) {
-      Toast.show({ type: 'error', text1: 'Logout failed', text2: error?.message || 'Please try again.' });
+      Toast.show({
+        type: 'error',
+        text1: 'Logout failed',
+        text2: error?.message || 'Please try again.',
+      });
     }
-  };
-
-  const handleEditPress = () => {
-    router.push('/(customer)/edit-profile' as any);
   };
 
   const handleDeleteAccount = async () => {
     try {
       setShowDeleteModal(false);
       setLoading(true);
-      await import('@/services/auth.service').then(m => m.deleteProfile());
+      await import('@/services/auth.service').then((m) => m.deleteProfile());
       await logout();
-      Toast.show({ type: 'success', text1: 'Account deleted', text2: 'Your account has been removed successfully.' });
+      Toast.show({
+        type: 'success',
+        text1: 'Account deleted',
+        text2: 'Your account has been removed successfully.',
+      });
       router.replace('/(public)/role-selection');
     } catch (error: any) {
-      console.error('Delete account error:', error);
-      Toast.show({ type: 'error', text1: 'Delete failed', text2: error?.message || 'Failed to delete account.' });
+      Toast.show({
+        type: 'error',
+        text1: 'Delete failed',
+        text2: error?.message || 'Failed to delete account.',
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  const renderSettingItem = (icon: any, label: string, onPress?: () => void, rightElement?: React.ReactNode) => (
-    <TouchableOpacity
-      style={styles.row}
-      onPress={onPress}
-      disabled={!onPress}
-    >
-      <View style={styles.rowLeft}>
-        <Ionicons name={icon} size={24} color={colors.text} />
-        <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-      </View>
-      {rightElement || <Ionicons name="chevron-forward" size={20} color={colors.text} style={{ opacity: 0.5 }} />}
-    </TouchableOpacity>
-  );
+  const profileAvatarUri = user?.profile_pic_url ? getImageUrl(user.profile_pic_url) : null;
+  const contactSubtitle = user?.phone
+    ? `${user.phone} • ${countryName || 'Kathmandu'}`
+    : user?.email || `Kathmandu, ${countryName || 'Nepal'}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={[styles.header, { marginTop: insets.top }]}>
-          <Text style={[styles.title, { color: colors.text }]}>{t('profile.title')}</Text>
-        </View>
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: bgPaper }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
-        {/* Profile Section */}
-        <View style={styles.profileSection}>
-          <TouchableOpacity onPress={handleEditPress} style={styles.imageContainer}>
-            {user?.profile_pic_url ? (
-              <Image source={{ uri: user.profile_pic_url }} style={styles.profileImage} />
-            ) : (
-              <View style={[styles.placeholderImage, { backgroundColor: colors.primary }]}>
-                <Text style={styles.placeholderText}>{user?.name?.[0]?.toUpperCase() || 'U'}</Text>
-              </View>
-            )}
-            <View style={[styles.editIconBadge, { backgroundColor: colors.primary, borderColor: colors.background }]}>
-              <Ionicons name="camera" size={16} color="#FFF" />
-            </View>
-          </TouchableOpacity>
+      {/* 1. Header */}
+      <View style={[styles.header, { borderBottomColor: borderSand }]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.headerIconBtn}>
+          <Ionicons name="chevron-back" size={24} color={textCharcoal} />
+        </TouchableOpacity>
+        <Text style={[styles.headerTitle, { color: textCharcoal }]}>
+          {t('profile.title', { defaultValue: 'Profile' })}
+        </Text>
+        <TouchableOpacity
+          onPress={() => router.push('/(customer)/preferences' as any)}
+          style={styles.headerIconBtn}
+        >
+          <Ionicons name="settings-outline" size={22} color={textCharcoal} />
+        </TouchableOpacity>
+      </View>
 
-          <TouchableOpacity onPress={handleEditPress} style={styles.nameContainer}>
-            <Text style={[styles.userName, { color: colors.text }]}>{user?.name || 'User'}</Text>
-            <Text style={[styles.userEmail, { color: colors.text, opacity: 0.7 }]}>{user?.email || user?.phone || 'Add contact info'}</Text>
-            <View style={[styles.roleBadge, { backgroundColor: colors.primary + '20' }]}>
-              <Text style={[styles.roleText, { color: colors.primary }]}>CUSTOMER</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Personal Section */}
-        <View style={[styles.section, { backgroundColor: colors.card }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>Personal</Text>
-          {renderSettingItem("person-outline", "Edit Profile", handleEditPress)}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem("planet-outline", "My Kundali", () => router.push('/(customer)/kundali' as any))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem("heart-outline", "My Wishlist", () => router.push('/(customer)/wishlist' as any))}
-        </View>
-
-        {/* Activity & Feedback */}
-        <View style={[styles.section, { backgroundColor: colors.card }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>Feedback & Activity</Text>
-          {renderSettingItem(
-            "star-outline", 
-            "Rate Pandits I Booked", 
-            () => router.push('/(customer)/reviews/pending' as any),
-            pendingReviewCount > 0 ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{pendingReviewCount}</Text>
-              </View>
-            ) : null
-          )}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem(
-            "megaphone-outline", 
-            "Rate the App (PanditYatra)", 
-            () => router.push('/(customer)/reviews/app-reviews' as any)
-          )}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem(
-            "chatbubble-ellipses-outline", 
-            "My Reviews History", 
-            () => router.push('/(customer)/reviews/history' as any)
-          )}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem(
-            "videocam-outline", 
-            "My Puja Recordings", 
-            () => router.push('/(customer)/recordings' as any)
-          )}
-        </View>
-
-        {/* Settings */}
-        <View style={[styles.section, { backgroundColor: colors.card }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>Settings</Text>
-          
-          {renderSettingItem("shield-half-outline", "Two-Factor Auth (2FA)", () => router.push('/(customer)/security' as any))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          
-          {renderSettingItem("notifications-outline", "Notifications", () => router.push('/notifications'))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.row}>
-            <View style={styles.rowLeft}>
-              <Ionicons name="language-outline" size={24} color={colors.text} />
-              <Text style={[styles.label, { color: colors.text }]}>Language</Text>
-            </View>
-            <TouchableOpacity onPress={toggleLanguage} style={styles.langButton}>
-              <Text style={[styles.langText, { color: colors.primary }]}>
-                {i18n.language === 'en' ? 'English' : 'नेपाली'}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* 2. User Identity Card (Logged-In vs. Guest) */}
+        {isAuthenticated ? (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => router.push('/(customer)/edit-profile' as any)}
+            style={[styles.identityCard, { backgroundColor: cardBg, borderColor: borderSand }]}
+          >
+            <Image
+              source={
+                profileAvatarUri
+                  ? { uri: profileAvatarUri }
+                  : require('@/assets/images/pandit-avatar.png')
+              }
+              style={styles.avatarImage}
+              contentFit="cover"
+            />
+            <View style={styles.identityInfo}>
+              <Text style={[styles.userName, { color: textCharcoal }]} numberOfLines={1}>
+                {user?.name || 'Sacred Soul'}
               </Text>
+              <Text style={[styles.userSubtitle, { color: textMuted }]} numberOfLines={1}>
+                {contactSubtitle}
+              </Text>
+              <View style={styles.customerBadge}>
+                <Text style={styles.customerBadgeText}>CUSTOMER</Text>
+              </View>
+            </View>
+          </TouchableOpacity>
+        ) : (
+          <View style={[styles.guestCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <View style={styles.guestTop}>
+              <View style={[styles.guestIconBox, { backgroundColor: iconTint }]}>
+                <Ionicons name="person-outline" size={26} color={accentTerracotta} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.userName, { color: textCharcoal }]}>Guest Devotee</Text>
+                <Text style={[styles.userSubtitle, { color: textMuted }]}>
+                  Sign in to sync your bookings, orders, and Kundali charts.
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={[styles.guestSignInBtn, { backgroundColor: accentTerracotta }]}
+              onPress={() => router.push('/(public)/role-selection')}
+              activeOpacity={0.88}
+            >
+              <Text style={styles.guestSignInText}>Sign In to Sync Bookings & Kundali</Text>
             </TouchableOpacity>
           </View>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+        )}
 
-          <View style={styles.row}>
-            <View style={styles.rowLeft}>
-              <Ionicons name="cash-outline" size={24} color={colors.text} />
-              <Text style={[styles.label, { color: colors.text }]}>Currency Preference</Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+        {/* 3. Grouped Section 1 — MY SPIRITUAL JOURNEY */}
+        <Text style={[styles.sectionHeader, { color: sectionLabelColor }]}>
+          MY SPIRITUAL JOURNEY
+        </Text>
+        <View style={[styles.groupCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+          <MenuRow
+            icon="person"
+            title="Edit Profile"
+            subtitle="Update your personal details"
+            iconTint={iconTint}
+            iconColor={accentTerracotta}
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={() => router.push('/(customer)/edit-profile' as any)}
+          />
+          <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
+          <MenuRow
+            icon="calendar"
+            title="My Bookings"
+            subtitle={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'ritual' : 'rituals'}`}
+            iconTint={iconTint}
+            iconColor={accentTerracotta}
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={() => router.push('/(customer)/bookings' as any)}
+          />
+          <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
+          <MenuRow
+            icon="dharmachakra"
+            iconSet="mci"
+            title="My Kundali & Horoscope"
+            subtitle="View birth chart"
+            iconTint={isDark ? iconTint : '#FEF6E6'}
+            iconColor="#D97706"
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={() => router.push('/(customer)/kundali' as any)}
+          />
+          <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
+          <MenuRow
+            icon="bag-handle"
+            title="My Puja Samagri Orders"
+            subtitle={`${activeOrdersCount} in transit`}
+            iconTint={iconTint}
+            iconColor={accentTerracotta}
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={() => router.push('/(customer)/shop/orders' as any)}
+          />
+        </View>
+
+        {/* 4. Grouped Section 2 — FEEDBACK & SETTINGS */}
+        <Text style={[styles.sectionHeader, { color: sectionLabelColor }]}>
+          FEEDBACK & SETTINGS
+        </Text>
+        <View style={[styles.groupCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+          <MenuRow
+            icon="star"
+            title="Rate Pandits I Booked"
+            subtitle="Share feedback on completed pujas"
+            iconTint={isDark ? iconTint : '#FEF6E6'}
+            iconColor="#F59E0B"
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            badgeCount={pendingReviewCount}
+            onPress={() => router.push('/(customer)/reviews/pending' as any)}
+          />
+          <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
+          <MenuRow
+            icon="globe-outline"
+            title="Language"
+            subtitle={i18n.language === 'en' ? 'English / नेपाली' : 'नेपाली / English'}
+            iconTint={iconTint}
+            iconColor={accentTerracotta}
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={toggleLanguage}
+          />
+          <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
+          <MenuRow
+            icon="chatbubble-ellipses"
+            title="Help & Customer Support"
+            subtitle="FAQs, contact & support"
+            iconTint={isDark ? iconTint : '#FEF6E6'}
+            iconColor="#D97706"
+            textColor={textCharcoal}
+            subtitleColor={textMuted}
+            onPress={() => router.push('/(customer)/help' as any)}
+          />
+          {isAuthenticated && (
+            <>
+              <View style={[styles.rowDivider, { backgroundColor: dividerSand }]} />
               <TouchableOpacity
-                onPress={() => setCurrency('NPR')}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  borderRadius: 20,
-                  backgroundColor: currency === 'NPR' ? colors.primary : colors.card,
-                  borderWidth: 1,
-                  borderColor: currency === 'NPR' ? colors.primary : colors.border,
-                }}
+                style={styles.menuRow}
+                onPress={() => setShowLogoutModal(true)}
+                activeOpacity={0.75}
               >
-                <Text style={{ color: currency === 'NPR' ? '#FFF' : colors.text, fontWeight: 'bold' }}>Rs</Text>
+                <View style={[styles.menuIconBox, { backgroundColor: '#FEE2E2' }]}>
+                  <Ionicons name="log-out-outline" size={19} color="#C62828" />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={[styles.menuTitle, { color: '#C62828' }]}>Log Out</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#C62828" style={{ opacity: 0.7 }} />
               </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setCurrency('USD')}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  borderRadius: 20,
-                  backgroundColor: currency === 'USD' ? colors.primary : colors.card,
-                  borderWidth: 1,
-                  borderColor: currency === 'USD' ? colors.primary : colors.border,
-                }}
-              >
-                <Text style={{ color: currency === 'USD' ? '#FFF' : colors.text, fontWeight: 'bold' }}>USD</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.row}>
-            <View style={styles.rowLeft}>
-              <Ionicons name={isDark ? "moon-outline" : "sunny-outline"} size={24} color={colors.text} />
-              <Text style={[styles.label, { color: colors.text }]}>Dark Mode</Text>
-            </View>
-            <Switch
-              value={isDark}
-              onValueChange={toggleTheme}
-              trackColor={{ false: '#767577', true: colors.primary }}
-              thumbColor={isDark ? '#fff' : '#f4f3f4'}
-            />
-          </View>
-        </View>
-
-        {/* Support Section */}
-        <View style={[styles.section, { backgroundColor: colors.card }]}>
-          <Text style={[styles.sectionTitle, { color: colors.primary }]}>Support</Text>
-          {renderSettingItem("help-circle-outline", "Help & Support", () => router.push('/(customer)/help'))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem("bug-outline", "Report a Bug", () => router.push('/support/bug-report'))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem("lock-closed-outline", "Privacy Policy", () => router.push('/(customer)/legal/privacy-policy' as any))}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem("document-text-outline", "Terms of Service", () => router.push('/(customer)/legal/terms-of-service' as any))}
-        </View>
-
-        {/* Account Section */}
-        <View style={[styles.section, { backgroundColor: isDark ? colors.card : '#FFF' }]}>
-          <Text style={[styles.sectionTitle, { color: '#FF3B30' }]}>Account Actions</Text>
-          {renderSettingItem(
-            "trash-outline", 
-            "Delete Account", 
-            () => setShowDeleteModal(true),
-            <Ionicons name="chevron-forward" size={20} color="#FF3B30" style={{ opacity: 0.5 }} />
-          )}
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          {renderSettingItem(
-            "log-out-outline", 
-            "Logout", 
-            () => setShowLogoutModal(true),
-            <Ionicons name="chevron-forward" size={20} color="#FF3B30" style={{ opacity: 0.5 }} />
+            </>
           )}
         </View>
 
-        <View style={{ height: 24 }} />
+        <View style={{ height: 32 }} />
+      </ScrollView>
 
       <LogoutModal
         visible={showLogoutModal}
-        onClose={() => setShowLogoutModal(false)}
+        onCancel={() => setShowLogoutModal(false)}
         onConfirm={handleLogout}
       />
 
       <DeleteAccountModal
         visible={showDeleteModal}
-        onClose={() => setShowDeleteModal(false)}
+        onCancel={() => setShowDeleteModal(false)}
         onConfirm={handleDeleteAccount}
+        isLoading={loading}
       />
-      </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
+const MenuRow = ({
+  icon,
+  iconSet = 'ion',
+  title,
+  subtitle,
+  iconTint,
+  iconColor,
+  textColor,
+  subtitleColor,
+  badgeCount = 0,
+  onPress,
+}: any) => (
+  <TouchableOpacity style={styles.menuRow} onPress={onPress} activeOpacity={0.75}>
+    <View style={[styles.menuIconBox, { backgroundColor: iconTint }]}>
+      {iconSet === 'mci' ? (
+        <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
+      ) : (
+        <Ionicons name={icon} size={19} color={iconColor} />
+      )}
+    </View>
+    <View style={styles.menuTextCol}>
+      <Text style={[styles.menuTitle, { color: textColor }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {subtitle ? (
+        <Text style={[styles.menuSubtitle, { color: subtitleColor }]} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+    {badgeCount > 0 && (
+      <View style={styles.pendingBadge}>
+        <Text style={styles.pendingBadgeText}>{badgeCount}</Text>
+      </View>
+    )}
+    <Ionicons name="chevron-forward" size={18} color={subtitleColor} style={{ opacity: 0.7 }} />
+  </TouchableOpacity>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 20,
-  },
+  container: { flex: 1 },
   header: {
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-  },
-  profileSection: {
-    alignItems: 'center',
-    marginBottom: 30,
-  },
-  imageContainer: {
-    position: 'relative',
-    marginBottom: 16,
-  },
-  profileImage: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-  },
-  placeholderImage: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  placeholderText: {
-    fontSize: 40,
-    color: '#FFF',
-    fontWeight: 'bold',
-  },
-  editIconBadge: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-  },
-  nameContainer: {
-    alignItems: 'center',
-    width: '100%',
-  },
-  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
   },
-  userName: {
-    fontSize: 24,
-    fontWeight: 'bold',
+  headerIconBtn: {
+    width: 36,
+    height: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  userEmail: {
-    fontSize: 14,
+  headerTitle: { fontSize: 18, fontWeight: '800' },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 24,
   },
-  roleBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginTop: 8,
-  },
-  roleText: {
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  editButton: {
-    padding: 4,
-  },
-  section: {
-    borderRadius: 12,
+  identityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 14,
     marginBottom: 20,
   },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 16,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+  avatarImage: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
   },
-  sectionHeaderTitle: {
-    fontSize: 14,
-    fontWeight: '600',
+  identityInfo: { flex: 1 },
+  userName: { fontSize: 17, fontWeight: '800' },
+  userSubtitle: { fontSize: 12.5, marginTop: 2 },
+  customerBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F59E0B',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginTop: 7,
+  },
+  customerBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  guestCard: {
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 14,
+    marginBottom: 20,
+  },
+  guestTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  guestIconBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guestSignInBtn: {
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestSignInText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  sectionHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.9,
     marginBottom: 8,
     marginLeft: 4,
   },
-  badge: {
-    backgroundColor: '#DC2626',
+  groupCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    marginBottom: 20,
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    gap: 12,
+  },
+  menuIconBox: {
+    width: 36,
+    height: 36,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuTextCol: { flex: 1 },
+  menuTitle: { fontSize: 14.5, fontWeight: '700' },
+  menuSubtitle: { fontSize: 12, marginTop: 1.5 },
+  rowDivider: { height: 1, marginLeft: 62 },
+  pendingBadge: {
+    backgroundColor: '#D95D39',
     minWidth: 20,
     height: 20,
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 6,
-    marginRight: 8,
   },
-  badgeText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  label: {
-    fontSize: 16,
-    fontWeight: '500',
-  },
-  divider: {
-    height: 1,
-    marginVertical: 12,
-  },
-  langButton: {
-    padding: 8,
-  },
-  langText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  logoutContainer: {
-    marginTop: 10,
-    marginBottom: 40,
-  },
+  pendingBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
 });

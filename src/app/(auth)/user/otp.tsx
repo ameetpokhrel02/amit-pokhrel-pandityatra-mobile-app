@@ -66,15 +66,13 @@ export default function OTPScreen() {
 
     try {
       setLoading(true);
-      const res = await verifyOTP({ 
-        phone_number: phone as string, 
-        otp: otpValue 
-      });
+      const res = await verifyOTP(phone as string, otpValue);
+      const authData = res?.data ?? res;
 
       // If registration mode, the backend returns tokens directly or we need to login
-      if (res.data.access) {
-        const tokens = { access: res.data.access, refresh: res.data.refresh };
-        const userData = res.data.user || { role: res.data.role || 'user' };
+      if (authData?.access) {
+        const tokens = { access: authData.access, refresh: authData.refresh };
+        const userData = authData.user || { role: authData.role || 'user' };
         await loginStore.login(userData, tokens);
         
         if (userData.role === 'pandit') router.replace('/(pandit)');

@@ -7,7 +7,7 @@
     },
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./src/assets/images/pandit-logo.png",
+    "icon": "./src/assets/images/icon.png",
     "scheme": "pandityatraapp",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -25,7 +25,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./src/assets/images/pandit-logo.png",
+        "foregroundImage": "./src/assets/images/android-icon-foreground.png",
         "backgroundColor": "#FFF7ED"
       },
       "predictiveBackGestureEnabled": false,
@@ -115,7 +115,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./src/assets/images/pandit-logo.png",
+          "icon": "./src/assets/images/icon.png",
           "color": "#f97316"
         }
       ],
@@ -126,17 +126,25 @@
       "expo-sharing",
       "expo-status-bar",
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": false
     },
     "extra": {
-      "expoPublicGoogleClientId": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com",
-      "androidClientId": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com",
-      "webClientId": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com",
-      "iosClientId": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com",
+      "expoPublicGoogleClientId": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com",
+      "androidClientId": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com",
+      "webClientId": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com",
+      "iosClientId": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com",
       "eas": {
         "projectId": "09230ecd-edac-4390-a27a-0afd616923c7"
       }

@@ -6,10 +6,10 @@ import { useCartStore } from '@/store/cart.store';
 import * as mockData from '../fixtures/mockData';
 
 describe('Booking Flow Integration', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     setupAPIMocks();
     // Clear cart before each test
-    useCartStore.getState().clearCart();
+    await useCartStore.getState().clearCart();
   });
 
   afterEach(() => {
@@ -35,19 +35,19 @@ describe('Booking Flow Integration', () => {
       expect(samagriItems.length).toBeGreaterThan(0);
 
       // Step 4: Add items to cart
-      const cartStore = useCartStore.getState();
-      samagriItems.slice(0, 3).forEach(item => {
-        cartStore.addToCart({
+      for (const item of samagriItems.slice(0, 3)) {
+        await useCartStore.getState().addToCart({
           id: String(item.id),
           name: item.name,
           price: item.price,
           image: item.image,
           quantity: 1,
         });
-      });
+      }
 
-      expect(cartStore.items.length).toBe(3);
-      expect(cartStore.totalItems).toBe(3);
+      const cartState = useCartStore.getState();
+      expect(cartState.items.length).toBe(3);
+      expect(cartState.totalItems).toBe(3);
 
       // Step 5: Create booking
       const bookingData = {
@@ -56,16 +56,18 @@ describe('Booking Flow Integration', () => {
         booking_date: '2026-07-01',
         booking_time: '10:00:00',
         location: 'Kathmandu, Nepal',
-        samagri_items: cartStore.items.map(i => ({ id: i.id, quantity: i.quantity })),
+        samagri_items: cartState.items.map(i => ({ id: i.id, quantity: i.quantity })),
       };
 
-      const booking = await createBooking(bookingData);
+      const bookingRes = await createBooking(bookingData);
+      const booking = bookingRes?.data ?? bookingRes;
       expect(booking).toBeDefined();
       expect(booking.status).toBe('confirmed');
       expect(booking.payment_status).toBe('paid');
 
       // Step 6: Verify booking was created
-      const bookings = await getBookings();
+      const bookingsRes = await getBookings();
+      const bookings = bookingsRes?.data ?? bookingsRes;
       expect(bookings.length).toBeGreaterThan(0);
       expect(bookings[0].id).toBe(booking.id);
     });
@@ -89,11 +91,10 @@ describe('Booking Flow Integration', () => {
   });
 
   describe('Cart Management', () => {
-    it('should add items to cart with correct quantities', () => {
-      const cartStore = useCartStore.getState();
+    it('should add items to cart with correct quantities', async () => {
       const item = mockData.mockSamagriItem;
 
-      cartStore.addToCart({
+      await useCartStore.getState().addToCart({
         id: String(item.id),
         name: item.name,
         price: item.price,
@@ -101,16 +102,16 @@ describe('Booking Flow Integration', () => {
         quantity: 2,
       });
 
-      expect(cartStore.items.length).toBe(1);
-      expect(cartStore.items[0].quantity).toBe(2);
-      expect(cartStore.totalItems).toBe(2);
+      const cartState = useCartStore.getState();
+      expect(cartState.items.length).toBe(1);
+      expect(cartState.items[0].quantity).toBe(2);
+      expect(cartState.totalItems).toBe(2);
     });
 
-    it('should update item quantity', () => {
-      const cartStore = useCartStore.getState();
+    it('should update item quantity', async () => {
       const item = mockData.mockSamagriItem;
 
-      cartStore.addToCart({
+      await useCartStore.getState().addToCart({
         id: String(item.id),
         name: item.name,
         price: item.price,
@@ -118,16 +119,16 @@ describe('Booking Flow Integration', () => {
         quantity: 1,
       });
 
-      cartStore.updateQuantity(String(item.id), 5);
-      expect(cartStore.items[0].quantity).toBe(5);
-      expect(cartStore.totalItems).toBe(5);
+      await useCartStore.getState().updateQuantity(String(item.id), 5);
+      const cartState = useCartStore.getState();
+      expect(cartState.items[0].quantity).toBe(5);
+      expect(cartState.totalItems).toBe(5);
     });
 
-    it('should remove item from cart', () => {
-      const cartStore = useCartStore.getState();
+    it('should remove item from cart', async () => {
       const item = mockData.mockSamagriItem;
 
-      cartStore.addToCart({
+      await useCartStore.getState().addToCart({
         id: String(item.id),
         name: item.name,
         price: item.price,
@@ -135,17 +136,16 @@ describe('Booking Flow Integration', () => {
         quantity: 1,
       });
 
-      expect(cartStore.items.length).toBe(1);
+      expect(useCartStore.getState().items.length).toBe(1);
 
-      cartStore.removeFromCart(String(item.id));
-      expect(cartStore.items.length).toBe(0);
-      expect(cartStore.totalItems).toBe(0);
+      await useCartStore.getState().removeFromCart(String(item.id));
+      const cartState = useCartStore.getState();
+      expect(cartState.items.length).toBe(0);
+      expect(cartState.totalItems).toBe(0);
     });
 
-    it('should calculate correct total price', () => {
-      const cartStore = useCartStore.getState();
-
-      cartStore.addToCart({
+    it('should calculate correct total price', async () => {
+      await useCartStore.getState().addToCart({
         id: '1',
         name: 'Item 1',
         price: 100,
@@ -153,7 +153,7 @@ describe('Booking Flow Integration', () => {
         quantity: 2,
       });
 
-      cartStore.addToCart({
+      await useCartStore.getState().addToCart({
         id: '2',
         name: 'Item 2',
         price: 150,
@@ -162,13 +162,11 @@ describe('Booking Flow Integration', () => {
       });
 
       // Total = (100 * 2) + (150 * 1) = 350
-      expect(cartStore.totalPrice).toBe(350);
+      expect(useCartStore.getState().totalPrice).toBe(350);
     });
 
-    it('should clear cart', () => {
-      const cartStore = useCartStore.getState();
-
-      cartStore.addToCart({
+    it('should clear cart', async () => {
+      await useCartStore.getState().addToCart({
         id: '1',
         name: 'Item 1',
         price: 100,
@@ -176,10 +174,11 @@ describe('Booking Flow Integration', () => {
         quantity: 1,
       });
 
-      cartStore.clearCart();
-      expect(cartStore.items.length).toBe(0);
-      expect(cartStore.totalItems).toBe(0);
-      expect(cartStore.totalPrice).toBe(0);
+      await useCartStore.getState().clearCart();
+      const cartState = useCartStore.getState();
+      expect(cartState.items.length).toBe(0);
+      expect(cartState.totalItems).toBe(0);
+      expect(cartState.totalPrice).toBe(0);
     });
   });
 });

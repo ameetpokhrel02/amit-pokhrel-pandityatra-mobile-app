@@ -93,6 +93,7 @@ export const saveTokens = async (access: string, refresh: string, userData?: any
 // --- LOGGING INTERCEPTORS ---
 
 apiClient.interceptors.request.use(config => {
+    (config as any)._observeStart = Date.now();
     if (__DEV__) {
         console.log(`[API Request] ${config.method?.toUpperCase()} ${config.url}`, config.params ? `Params: ${JSON.stringify(config.params)}` : '', config.data ? `Data: ${JSON.stringify(config.data)}` : '');
     }
@@ -100,6 +101,7 @@ apiClient.interceptors.request.use(config => {
 }, error => Promise.reject(error));
 
 publicApi.interceptors.request.use(config => {
+    (config as any)._observeStart = Date.now();
     if (__DEV__) {
         console.log(`[Public API Request] ${config.method?.toUpperCase()} ${config.url}`, config.params ? `Params: ${JSON.stringify(config.params)}` : '', config.data ? `Data: ${JSON.stringify(config.data)}` : '');
     }
@@ -164,8 +166,21 @@ const triggerLogout = async () => {
     }
 };
 
+const logObserveTiming = (config: any, status?: number) => {
+    try {
+        const started = config?._observeStart;
+        if (started && config?.url) {
+            const { recordApiMetric } = require('./observe');
+            recordApiMetric(config.url, Date.now() - started, status);
+        }
+    } catch {}
+};
+
 apiClient.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        logObserveTiming(response.config, response.status);
+        return response;
+    },
     async (error) => {
         const originalRequest = error.config;
 
@@ -219,6 +234,7 @@ apiClient.interceptors.response.use(
         }
 
         const status = error.response?.status;
+        logObserveTiming(error.config, status);
         const configUrl = error.config?.url || '';
         if (!(status === 404 && (configUrl.includes('pandits/wallet/') || configUrl.includes('analytics/track/')))) {
             const details = error.response?.data || error.message;
@@ -232,9 +248,13 @@ apiClient.interceptors.response.use(
 );
 
 publicApi.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        logObserveTiming(response.config, response.status);
+        return response;
+    },
     (error) => {
         const status = error.response?.status;
+        logObserveTiming(error.config, status);
         const details = error.response?.data || error.message;
         const safeDetails = typeof details === 'string'
             ? (details.length > 500 ? details.substring(0, 500) + '... (truncated)' : details)

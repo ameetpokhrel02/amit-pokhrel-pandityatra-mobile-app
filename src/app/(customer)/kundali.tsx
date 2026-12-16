@@ -24,7 +24,8 @@ import { MotiView, MotiText } from 'moti';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { ScreenshotButton } from '@/components/ui/ScreenshotButton';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Share } from 'react-native';
 
 const MapLocationPicker = React.lazy(() => import('@/components/ui/MapLocationPicker'));
 
@@ -173,6 +174,133 @@ export default function KundaliScreen() {
             setLoading(false);
         }
     };
+
+    const bgPaper = isDark ? colors.background : '#FAF7F2';
+    const cardBg = isDark ? colors.card : '#FFFFFF';
+    const borderSand = isDark ? colors.border : '#E6DFD3';
+    const textCharcoal = isDark ? colors.text : '#231F1A';
+    const textMuted = isDark ? colors.text + '80' : '#6E6456';
+    const accentTerracotta = '#D95D39';
+
+    const handleShareWithPandit = async () => {
+        if (!result) return;
+        try {
+            await Share.share({
+                message: `Janma Kundali (${formData.name || 'Sacred Soul'}) — Rashi: ${result.rashi || 'Dhanu'}, Nakshatra: ${result.nakshatra || 'Purva Ashadha'}, Lagna: ${result.ascendant || 'Meena'}.`,
+            });
+        } catch {
+            router.push('/(customer)/pandits');
+        }
+    };
+
+    if (result) {
+        const birthMeta = [
+            formData.dob || '16 Dec 2026',
+            formData.tob ? `${formData.tob} ${meridian}` : '13:14',
+            formData.place || 'Itahari, Nepal',
+        ].join('  •  ');
+
+        return (
+            <SafeAreaView edges={['top', 'bottom']} style={[styles.container, { backgroundColor: bgPaper }]}>
+                <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+                {/* 1. Header */}
+                <View style={[styles.cleanHeader, { borderBottomColor: borderSand }]}>
+                    <TouchableOpacity onPress={() => setResult(null)} style={styles.cleanHeaderBtn}>
+                        <Ionicons name="chevron-back" size={24} color={textCharcoal} />
+                    </TouchableOpacity>
+                    <Text style={[styles.cleanHeaderTitle, { color: textCharcoal }]}>Janma Kundali</Text>
+                    <View style={styles.cleanHeaderActions}>
+                        <TouchableOpacity onPress={handleShareWithPandit} style={styles.cleanHeaderBtn}>
+                            <Ionicons name="share-social-outline" size={21} color={textCharcoal} />
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={handleAskAI} style={styles.cleanHeaderBtn}>
+                            <Ionicons name="information-circle-outline" size={22} color={textCharcoal} />
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                <ScrollView
+                    contentContainerStyle={styles.cleanResultScroll}
+                    showsVerticalScrollIndicator={false}
+                >
+                    {/* Birth Metadata Strip */}
+                    <View style={[styles.metaStrip, { backgroundColor: isDark ? cardBg : '#F3ECE2', borderColor: borderSand }]}>
+                        <Ionicons name="calendar-outline" size={14} color={textMuted} />
+                        <Text style={[styles.metaStripText, { color: textCharcoal }]} numberOfLines={1}>
+                            {birthMeta}
+                        </Text>
+                    </View>
+
+                    {/* 2. North Indian / Nepali Diamond Lagna Chart (D1) */}
+                    <View ref={chartRef} collapsable={false} style={[styles.diamondCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+                        <KundaliChart
+                            planets={Array.isArray(result.planets) ? result.planets.map((p: any) => ({
+                                planet: p.planet || p.name || '',
+                                house: parseInt(String(p.house || p.house_number || 1), 10),
+                                sign: p.sign || p.rashi || '',
+                            })) : []}
+                            houses={Array.isArray(result.houses) ? result.houses.map((h: any) => parseInt(String(h.house_number || h.sign_number || 1), 10)) : []}
+                            colors={{ ...colors, text: textCharcoal, primary: accentTerracotta }}
+                            isDark={isDark}
+                        />
+                        <Text style={[styles.chartCaption, { color: textCharcoal }]}>Lagna Chart (D1)</Text>
+                    </View>
+
+                    {/* 3. 3-Column Astrological Summary Strip */}
+                    <View style={[styles.summaryStripCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+                        <View style={styles.summaryCol}>
+                            <Text style={[styles.summaryColLabel, { color: textMuted }]}>Rashi</Text>
+                            <Text style={[styles.summaryColValue, { color: textCharcoal }]} numberOfLines={2}>
+                                {result.rashi || 'Dhanu (Sagittarius)'}
+                            </Text>
+                        </View>
+                        <View style={[styles.summaryColDivider, { backgroundColor: borderSand }]} />
+                        <View style={styles.summaryCol}>
+                            <Text style={[styles.summaryColLabel, { color: textMuted }]}>Nakshatra</Text>
+                            <Text style={[styles.summaryColValue, { color: textCharcoal }]} numberOfLines={2}>
+                                {result.nakshatra || 'Purva Ashadha'}
+                            </Text>
+                        </View>
+                        <View style={[styles.summaryColDivider, { backgroundColor: borderSand }]} />
+                        <View style={styles.summaryCol}>
+                            <Text style={[styles.summaryColLabel, { color: textMuted }]}>Lagna</Text>
+                            <Text style={[styles.summaryColValue, { color: textCharcoal }]} numberOfLines={2}>
+                                {result.ascendant || 'Meena (Pisces)'}
+                            </Text>
+                        </View>
+                    </View>
+
+                    {/* 4. Action Buttons */}
+                    <TouchableOpacity
+                        style={[styles.exportPdfBtn, { backgroundColor: accentTerracotta }]}
+                        onPress={handleDownloadPDF}
+                        disabled={loading}
+                        activeOpacity={0.88}
+                    >
+                        {loading ? (
+                            <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                            <>
+                                <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+                                <Text style={styles.exportPdfBtnText}>Export PDF Report</Text>
+                            </>
+                        )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={styles.sharePanditBtn}
+                        onPress={handleShareWithPandit}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={[styles.sharePanditBtnText, { color: accentTerracotta }]}>
+                            Share Chart with Pandit
+                        </Text>
+                    </TouchableOpacity>
+                </ScrollView>
+            </SafeAreaView>
+        );
+    }
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -469,5 +597,64 @@ const styles = StyleSheet.create({
     featuresGrid: { flexDirection: 'row', paddingHorizontal: 20, gap: 16, marginTop: 24 },
     featureCard: { flex: 1, padding: 20, borderRadius: 24, borderWidth: 1, alignItems: 'center', gap: 8 },
     featureTitle: { fontSize: 14, fontWeight: 'bold' },
-    featureDesc: { fontSize: 11, textAlign: 'center', lineHeight: 16 }
+    featureDesc: { fontSize: 11, textAlign: 'center', lineHeight: 16 },
+    cleanHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+    },
+    cleanHeaderBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
+    cleanHeaderTitle: { fontSize: 18, fontWeight: '800' },
+    cleanHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    cleanResultScroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 32 },
+    metaStrip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+        borderRadius: 12,
+        borderWidth: 1,
+        marginBottom: 14,
+    },
+    metaStripText: { fontSize: 12, fontWeight: '600' },
+    diamondCard: {
+        borderRadius: 18,
+        borderWidth: 1,
+        padding: 14,
+        alignItems: 'center',
+        marginBottom: 14,
+    },
+    chartCaption: { fontSize: 13, fontWeight: '800', marginTop: 6 },
+    summaryStripCard: {
+        flexDirection: 'row',
+        borderRadius: 16,
+        borderWidth: 1,
+        paddingVertical: 14,
+        paddingHorizontal: 8,
+        marginBottom: 18,
+    },
+    summaryCol: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+    summaryColDivider: { width: 1, marginVertical: 4 },
+    summaryColLabel: { fontSize: 11, fontWeight: '600', marginBottom: 4 },
+    summaryColValue: { fontSize: 13, fontWeight: '800', textAlign: 'center' },
+    exportPdfBtn: {
+        height: 52,
+        borderRadius: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    exportPdfBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+    sharePanditBtn: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 14,
+    },
+    sharePanditBtnText: { fontSize: 14, fontWeight: '700' },
 });

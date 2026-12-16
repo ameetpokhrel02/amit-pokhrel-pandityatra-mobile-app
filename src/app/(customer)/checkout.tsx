@@ -1,64 +1,70 @@
 import React, { useState } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  Alert, 
-  ActivityIndicator, 
-  Platform, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Alert,
+  ActivityIndicator,
+  Platform,
   KeyboardAvoidingView,
-  Dimensions
+  StatusBar,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCartStore } from '@/store/cart.store';
 import { useAuthStore } from '@/store/auth.store';
 import { useTheme } from '@/store/ThemeContext';
 import { checkoutSamagri } from '@/services/samagri.service';
-import { verifyKhaltiPayment, verifyEsewaPayment } from '@/services/payment.service';
-import { Button } from '@/components/ui/Button';
+import { verifyKhaltiPayment } from '@/services/payment.service';
 import { LazyLoader } from '@/components/ui/LazyLoader';
 import { useStripe } from '@stripe/stripe-react-native';
-import { getImageUrl } from '@/utils/image';
-import { MotiView } from 'moti';
 
 const MapLocationPicker = React.lazy(() => import('@/components/ui/MapLocationPicker'));
 
 const PaymentWebView = React.lazy(() =>
-  import('@/components/common/PaymentWebView').then(m => ({ default: m.PaymentWebView }))
+  import('@/components/common/PaymentWebView').then((m) => ({ default: m.PaymentWebView }))
 );
 
 export default function ShopCheckoutScreen() {
   const router = useRouter();
-  const { items, totalPrice, clearCart } = useCartStore();
+  const { items, totalItems, totalPrice, clearCart } = useCartStore();
   const { colors, theme } = useTheme();
-  const insets = useSafeAreaInsets();
   const isDark = theme === 'dark';
+
+  const bgPaper = isDark ? colors.background : '#FAF7F2';
+  const cardBg = isDark ? colors.card : '#FFFFFF';
+  const borderSand = isDark ? colors.border : '#E6DFD3';
+  const textCharcoal = isDark ? colors.text : '#231F1A';
+  const textMuted = isDark ? colors.text + '80' : '#6E6456';
+  const accentTerracotta = '#D95D39';
+  const accentTint = isDark ? accentTerracotta + '1E' : '#FDF3EF';
 
   const [formData, setFormData] = useState({
     full_name: useAuthStore.getState().user?.name || '',
     email: useAuthStore.getState().user?.email || '',
     phone_number: useAuthStore.getState().user?.phone || '',
-    shipping_address: '',
-    city: '',
+    shipping_address: 'Itahari-4, Koshi Province, Nepal',
+    city: 'Itahari',
   });
-  const [selectedMethod, setSelectedMethod] = useState<'khalti' | 'stripe' | 'esewa' | 'cod'>('khalti');
+  const [editingAddress, setEditingAddress] = useState(false);
+  const [selectedMethod, setSelectedMethod] = useState<'khalti' | 'esewa' | 'stripe' | 'cod'>('khalti');
   const [loading, setLoading] = useState(false);
   const [showWebView, setShowWebView] = useState(false);
   const [paymentUrl, setPaymentUrl] = useState('');
   const [formHtml, setFormHtml] = useState('');
 
-  const deliveryFee = 100;
+  const deliveryFee = items.length > 0 ? 100 : 0;
   const total = totalPrice + deliveryFee;
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
   const handleCheckout = async () => {
     if (!formData.full_name || !formData.phone_number || !formData.shipping_address || !formData.city) {
+      setEditingAddress(true);
       Alert.alert('Required', 'Please fill in all personal and shipping details.');
       return;
     }
@@ -68,12 +74,11 @@ export default function ShopCheckoutScreen() {
       const payload = {
         ...formData,
         payment_method: selectedMethod.toUpperCase() as any,
-        items: items.map(item => ({ id: Number(item.id), quantity: item.quantity })),
+        items: items.map((item) => ({ id: Number(item.id), quantity: item.quantity })),
       };
 
       const response = await checkoutSamagri(payload);
 
-      // Handle COD directly
       if (selectedMethod === 'cod') {
         clearCart();
         router.replace('/(customer)/shop/orders');
@@ -87,16 +92,16 @@ export default function ShopCheckoutScreen() {
         const esewaData = response.form_data || response.formData;
         if (selectedMethod === 'esewa' && esewaData) {
           const formFields = Object.keys(esewaData)
-            .map(key => `<input type="hidden" name="${key}" value="${String(esewaData[key]).replace(/"/g, '&quot;')}" />`)
+            .map((key) => `<input type="hidden" name="${key}" value="${String(esewaData[key]).replace(/"/g, '&quot;')}" />`)
             .join('');
 
           const htmlContent = `
-                   <html>
-                       <body onload="document.getElementById('esewaForm').submit();">
-                           <form id="esewaForm" action="${targetUrl}" method="POST">${formFields}</form>
-                       </body>
-                    </html>
-               `;
+            <html>
+              <body onload="document.getElementById('esewaForm').submit();">
+                <form id="esewaForm" action="${targetUrl}" method="POST">${formFields}</form>
+              </body>
+            </html>
+          `;
           setFormHtml(htmlContent);
           setPaymentUrl('');
         } else {
@@ -135,18 +140,16 @@ export default function ShopCheckoutScreen() {
     }
   };
 
-  const handlePaymentSuccess = async (khaltiParams?: Record<string, any>, esewaData?: string) => {
+  const handlePaymentSuccess = async (khaltiParams?: Record<string, any>) => {
     try {
       setLoading(true);
       if (khaltiParams && Object.keys(khaltiParams).length > 0) {
         await verifyKhaltiPayment(khaltiParams);
-      } else if (esewaData) {
-        // esewa logic
       }
       clearCart();
       router.replace('/(customer)/shop/orders');
       Alert.alert('Success', 'Order placed successfully!');
-    } catch (e: any) {
+    } catch {
       Alert.alert('Verification Failed', 'Check your order status in dashboard.');
       router.replace('/(customer)/shop/orders');
     } finally {
@@ -156,13 +159,13 @@ export default function ShopCheckoutScreen() {
 
   if (showWebView && (paymentUrl || formHtml)) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={[styles.header, { backgroundColor: colors.card }]}>
+      <SafeAreaView edges={['top', 'bottom']} style={[styles.container, { backgroundColor: bgPaper }]}>
+        <View style={[styles.header, { backgroundColor: cardBg, borderBottomColor: borderSand }]}>
           <TouchableOpacity onPress={() => setShowWebView(false)} style={styles.backButton}>
-            <Ionicons name="close" size={24} color={colors.text} />
+            <Ionicons name="close" size={24} color={textCharcoal} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Payment Gateway</Text>
-          <View style={{ width: 40 }} />
+          <Text style={[styles.headerTitle, { color: textCharcoal }]}>Payment Gateway</Text>
+          <View style={{ width: 36 }} />
         </View>
         <LazyLoader>
           <PaymentWebView
@@ -178,268 +181,373 @@ export default function ShopCheckoutScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top', 'bottom']} style={[styles.container, { backgroundColor: bgPaper }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <View style={[styles.topHeader, { paddingTop: insets.top + 10, backgroundColor: colors.card }]}>
+        {/* 1. Header */}
+        <View style={[styles.header, { borderBottomColor: borderSand }]}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="chevron-back" size={28} color={colors.text} />
+            <Ionicons name="chevron-back" size={24} color={textCharcoal} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Checkout</Text>
-          <View style={{ width: 28 }} />
+          <Text style={[styles.headerTitle, { color: textCharcoal }]}>Checkout</Text>
+          <Text style={[styles.stepSubtitle, { color: textMuted }]}>Step 2 of 2</Text>
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Progress Indicator */}
-          <View style={styles.progressContainer}>
-            <Step active icon="cart" label="Cart" colors={colors} />
-            <View style={[styles.progressLine, { backgroundColor: colors.primary }]} />
-            <Step active icon="document-text" label="Details" colors={colors} />
-            <View style={[styles.progressLine, { backgroundColor: colors.border }]} />
-            <Step active={false} icon="checkmark-circle" label="Done" colors={colors} />
-          </View>
-
-          {/* Form Section */}
-          <MotiView from={{ opacity: 0, translateY: 10 }} animate={{ opacity: 1, translateY: 0 }} transition={{ delay: 100 }}>
-            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="location" size={20} color={colors.primary} />
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>Shipping Details</Text>
-              </View>
-
-              <View style={styles.inputGrid}>
-                <InputItem 
-                  label="Full Name" 
-                  value={formData.full_name} 
-                  onChange={(t: string) => setFormData({...formData, full_name: t})} 
-                  placeholder="Enter Name"
-                  colors={colors}
-                  isDark={isDark}
-                />
-                <InputItem 
-                  label="Phone Number" 
-                  value={formData.phone_number} 
-                  onChange={(t: string) => setFormData({...formData, phone_number: t})} 
-                  placeholder="+977"
-                  keyboardType="phone-pad"
-                  colors={colors}
-                  isDark={isDark}
-                />
-                <View style={styles.inputGroup}>
-                  <Text style={[styles.inputLabel, { color: colors.text + '60' }]}>Choose Delivery Location</Text>
-                  <LazyLoader height={54}>
-                    <MapLocationPicker
-                      value={formData.shipping_address}
-                      label="Select Delivery Location"
-                      placeholder="Pick your delivery point on the map"
-                      colors={colors}
-                      isDark={isDark}
-                      onSelect={(location) => {
-                        setFormData((prev) => ({
-                          ...prev,
-                          shipping_address: location.address,
-                          city: location.city || prev.city,
-                        }));
-                      }}
-                    />
-                  </LazyLoader>
-                  <Text style={[styles.locationHelp, { color: colors.text + '60' }]}>
-                    Tap the picker to choose your delivery point on the map.
+          {/* 2. Delivery Address Card */}
+          <View style={[styles.addressCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <View style={styles.addressTopRow}>
+              <View style={styles.addressTitleWrap}>
+                <Ionicons name="location-outline" size={18} color={textCharcoal} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.addressTitle, { color: textCharcoal }]}>Delivery Address</Text>
+                  <Text style={[styles.addressText, { color: textMuted }]} numberOfLines={2}>
+                    {formData.shipping_address || 'Select your delivery location'}
                   </Text>
                 </View>
-                <InputItem 
-                  label="City" 
-                  value={formData.city} 
-                  onChange={(t: string) => setFormData({...formData, city: t})} 
-                  placeholder="e.g. Kathmandu"
-                  colors={colors}
-                  isDark={isDark}
-                />
               </View>
+              <TouchableOpacity onPress={() => setEditingAddress(!editingAddress)}>
+                <Text style={[styles.changeLink, { color: accentTerracotta }]}>
+                  {editingAddress ? 'Done' : 'Change'}
+                </Text>
+              </TouchableOpacity>
             </View>
-          </MotiView>
 
-          {/* Payment Methods */}
-          <MotiView from={{ opacity: 0, translateY: 10 }} animate={{ opacity: 1, translateY: 0 }} transition={{ delay: 200 }}>
-            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 20 }]}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="card" size={20} color={colors.primary} />
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>Payment Method</Text>
-              </View>
-
-              <View style={styles.methodGrid}>
-                <PaymentMethodItem 
-                  id="khalti" 
-                  name="Khalti" 
-                  image={require('@/assets/images/khalti.png')} 
-                  selected={selectedMethod === 'khalti'}
-                  onSelect={() => setSelectedMethod('khalti')}
-                  colors={colors}
-                />
-                <PaymentMethodItem 
-                  id="esewa" 
-                  name="eSewa" 
-                  image={require('@/assets/images/eswa.jpg')} 
-                  selected={selectedMethod === 'esewa'}
-                  onSelect={() => setSelectedMethod('esewa')}
-                  colors={colors}
-                />
-                <PaymentMethodItem 
-                  id="stripe" 
-                  name="Card" 
-                  icon="credit-card-outline"
-                  selected={selectedMethod === 'stripe'}
-                  onSelect={() => setSelectedMethod('stripe')}
-                  colors={colors}
-                />
-                <PaymentMethodItem 
-                  id="cod" 
-                  name="Cash" 
-                  icon="cash-multiple"
-                  selected={selectedMethod === 'cod'}
-                  onSelect={() => setSelectedMethod('cod')}
-                  colors={colors}
-                />
-              </View>
+            {/* Subtle Map Preview Strip */}
+            <View style={[styles.mapStrip, { backgroundColor: isDark ? '#1F2421' : '#EAE6DF', borderColor: borderSand }]}>
+              <View style={styles.mapGridLineH} />
+              <View style={styles.mapGridLineV} />
+              <Ionicons name="location" size={26} color={accentTerracotta} style={{ marginBottom: 4 }} />
+              <TouchableOpacity
+                style={[styles.viewMapPill, { backgroundColor: cardBg, borderColor: borderSand }]}
+                onPress={() => setEditingAddress(true)}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.viewMapText, { color: textCharcoal }]}>View on Map</Text>
+              </TouchableOpacity>
             </View>
-          </MotiView>
 
-          {/* Order Summary */}
-          <MotiView from={{ opacity: 0, translateY: 10 }} animate={{ opacity: 1, translateY: 0 }} transition={{ delay: 300 }}>
-            <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: 16 }]}>Order Summary</Text>
-              
-              <View style={styles.itemList}>
-                {items.map(item => (
-                  <View key={item.id} style={styles.itemRow}>
-                    <Image source={{ uri: getImageUrl(item.image) || undefined }} style={styles.itemThumb} contentFit="cover" />
-                    <View style={styles.itemMeta}>
-                      <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
-                      <Text style={[styles.itemSub, { color: colors.text + '80' }]}>{item.quantity} x NPR {item.price}</Text>
-                    </View>
-                    <Text style={[styles.itemTotal, { color: colors.text }]}>NPR {item.price * item.quantity}</Text>
-                  </View>
-                ))}
+            {editingAddress && (
+              <View style={styles.editAddressFields}>
+                <TextInput
+                  style={[styles.inlineInput, { backgroundColor: bgPaper, borderColor: borderSand, color: textCharcoal }]}
+                  value={formData.full_name}
+                  onChangeText={(t) => setFormData({ ...formData, full_name: t })}
+                  placeholder="Full Name"
+                  placeholderTextColor={textMuted}
+                />
+                <TextInput
+                  style={[styles.inlineInput, { backgroundColor: bgPaper, borderColor: borderSand, color: textCharcoal }]}
+                  value={formData.phone_number}
+                  onChangeText={(t) => setFormData({ ...formData, phone_number: t })}
+                  placeholder="Phone Number (+977)"
+                  placeholderTextColor={textMuted}
+                  keyboardType="phone-pad"
+                />
+                <LazyLoader height={54}>
+                  <MapLocationPicker
+                    value={formData.shipping_address}
+                    label="Select Delivery Location"
+                    placeholder="Pick your delivery point on the map"
+                    colors={colors}
+                    isDark={isDark}
+                    onSelect={(location) => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        shipping_address: location.address,
+                        city: location.city || prev.city,
+                      }));
+                    }}
+                  />
+                </LazyLoader>
+                <TextInput
+                  style={[styles.inlineInput, { backgroundColor: bgPaper, borderColor: borderSand, color: textCharcoal }]}
+                  value={formData.city}
+                  onChangeText={(t) => setFormData({ ...formData, city: t })}
+                  placeholder="City (e.g. Itahari)"
+                  placeholderTextColor={textMuted}
+                />
               </View>
+            )}
+          </View>
 
-              <View style={styles.priceContainer}>
-                <PriceRow label="Subtotal" value={totalPrice} colors={colors} />
-                <PriceRow label="Delivery" value={deliveryFee} colors={colors} />
-                <View style={[styles.totalRow, { borderTopColor: colors.border }]}>
-                  <Text style={[styles.totalLabel, { color: colors.text }]}>Total Amount</Text>
-                  <Text style={[styles.totalValue, { color: colors.primary }]}>NPR {total}</Text>
-                </View>
-              </View>
+          {/* 3. 2x2 Payment Method Selector Grid */}
+          <Text style={[styles.sectionHeading, { color: textCharcoal }]}>Select Payment Method</Text>
+          <View style={styles.methodGrid}>
+            <PaymentMethodTile
+              name="Khalti Wallet"
+              image={require('@/assets/images/khalti.png')}
+              selected={selectedMethod === 'khalti'}
+              onSelect={() => setSelectedMethod('khalti')}
+              cardBg={cardBg}
+              borderSand={borderSand}
+              textCharcoal={textCharcoal}
+              accentTerracotta={accentTerracotta}
+              accentTint={accentTint}
+            />
+            <PaymentMethodTile
+              name="eSewa Wallet"
+              image={require('@/assets/images/eswa.jpg')}
+              selected={selectedMethod === 'esewa'}
+              onSelect={() => setSelectedMethod('esewa')}
+              cardBg={cardBg}
+              borderSand={borderSand}
+              textCharcoal={textCharcoal}
+              accentTerracotta={accentTerracotta}
+              accentTint={accentTint}
+            />
+            <PaymentMethodTile
+              name="Stripe / Credit Card"
+              icon="credit-card-outline"
+              selected={selectedMethod === 'stripe'}
+              onSelect={() => setSelectedMethod('stripe')}
+              cardBg={cardBg}
+              borderSand={borderSand}
+              textCharcoal={textCharcoal}
+              accentTerracotta={accentTerracotta}
+              accentTint={accentTint}
+            />
+            <PaymentMethodTile
+              name="Cash on Delivery"
+              icon="cash-multiple"
+              selected={selectedMethod === 'cod'}
+              onSelect={() => setSelectedMethod('cod')}
+              cardBg={cardBg}
+              borderSand={borderSand}
+              textCharcoal={textCharcoal}
+              accentTerracotta={accentTerracotta}
+              accentTint={accentTint}
+            />
+          </View>
+
+          {/* 4. Order Summary Box */}
+          <View style={[styles.summaryCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: textMuted }]}>
+                {totalItems || items.length} Items Selected
+              </Text>
+              <Text style={[styles.priceVal, { color: textCharcoal }]}>
+                NPR {totalPrice.toLocaleString()}
+              </Text>
             </View>
-          </MotiView>
-
-          <View style={{ height: 120 }} />
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: textMuted }]}>Delivery Charge</Text>
+              <Text style={[styles.priceVal, { color: textCharcoal }]}>
+                NPR {deliveryFee.toLocaleString()}
+              </Text>
+            </View>
+            <View style={[styles.dashedDivider, { borderColor: borderSand }]} />
+            <View style={styles.totalRow}>
+              <Text style={[styles.totalLabel, { color: textCharcoal }]}>Payable Amount:</Text>
+              <Text style={[styles.totalValue, { color: textCharcoal }]}>
+                NPR {total.toLocaleString()}
+              </Text>
+            </View>
+          </View>
         </ScrollView>
 
-        {/* Footer Action */}
-        <View style={[styles.footer, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: insets.bottom + 16 }]}>
-          <Button 
-            title={loading ? "Processing..." : `Place Order • NPR ${total}`}
+        {/* Sticky Encrypted CTA Footer */}
+        <View style={[styles.footer, { backgroundColor: bgPaper, borderTopColor: borderSand }]}>
+          <TouchableOpacity
+            style={[styles.payBtn, { backgroundColor: accentTerracotta }]}
             onPress={handleCheckout}
-            isLoading={loading}
-            style={{ height: 60, borderRadius: 20 }}
-          />
+            disabled={loading}
+            activeOpacity={0.88}
+          >
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Ionicons name="lock-closed-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.payBtnText}>Confirm & Pay NPR {total.toLocaleString()}</Text>
+              </>
+            )}
+          </TouchableOpacity>
+          <Text style={[styles.trustCaption, { color: textMuted }]}>
+            All transactions are encrypted and 100% secure
+          </Text>
         </View>
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
-const Step = ({ active, icon, label, colors }: any) => (
-  <View style={styles.stepItem}>
-    <View style={[styles.stepCircle, { backgroundColor: active ? colors.primary : colors.card, borderColor: active ? colors.primary : colors.border }]}>
-      <Ionicons name={icon} size={16} color={active ? '#FFF' : colors.text + '40'} />
-    </View>
-    <Text style={[styles.stepLabel, { color: active ? colors.text : colors.text + '40' }]}>{label}</Text>
-  </View>
-);
-
-const InputItem = ({ label, value, onChange, placeholder, keyboardType, colors, isDark }: any) => (
-  <View style={styles.inputGroup}>
-    <Text style={[styles.inputLabel, { color: colors.text + '60' }]}>{label}</Text>
-    <TextInput 
-      style={[styles.inputField, { backgroundColor: isDark ? '#1A1A1D' : '#F9F9F9', borderColor: colors.border, color: colors.text }]}
-      value={value}
-      onChangeText={onChange}
-      placeholder={placeholder}
-      placeholderTextColor={colors.text + '30'}
-      keyboardType={keyboardType}
-    />
-  </View>
-);
-
-const PaymentMethodItem = ({ name, image, icon, selected, onSelect, colors }: any) => (
-  <TouchableOpacity 
+const PaymentMethodTile = ({
+  name,
+  image,
+  icon,
+  selected,
+  onSelect,
+  cardBg,
+  borderSand,
+  textCharcoal,
+  accentTerracotta,
+  accentTint,
+}: any) => (
+  <TouchableOpacity
     onPress={onSelect}
-    style={[styles.methodItem, { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary + '08' : 'transparent' }]}
+    activeOpacity={0.85}
+    style={[
+      styles.methodTile,
+      {
+        backgroundColor: selected ? accentTint : cardBg,
+        borderColor: selected ? accentTerracotta : borderSand,
+      },
+    ]}
   >
-    <View style={styles.methodContent}>
+    {selected && (
+      <View style={[styles.checkCircle, { backgroundColor: accentTerracotta }]}>
+        <Ionicons name="checkmark" size={11} color="#FFF" />
+      </View>
+    )}
+    <View style={styles.methodIconWrap}>
       {image ? (
         <Image source={image} style={styles.methodImg} contentFit="contain" />
       ) : (
-        <MaterialCommunityIcons name={icon} size={24} color={selected ? colors.primary : colors.text + '60'} />
+        <MaterialCommunityIcons name={icon} size={26} color={textCharcoal} />
       )}
-      <Text style={[styles.methodName, { color: selected ? colors.text : colors.text + '80' }]}>{name}</Text>
     </View>
-    {selected && (
-      <View style={[styles.checkCircle, { backgroundColor: colors.primary }]}>
-        <Ionicons name="checkmark" size={12} color="#FFF" />
-      </View>
-    )}
+    <Text style={[styles.methodName, { color: textCharcoal }]} numberOfLines={1}>
+      {name}
+    </Text>
   </TouchableOpacity>
-);
-
-const PriceRow = ({ label, value, colors }: any) => (
-  <View style={styles.priceRow}>
-    <Text style={[styles.priceLabel, { color: colors.text + '70' }]}>{label}</Text>
-    <Text style={[styles.priceVal, { color: colors.text }]}>NPR {value}</Text>
-  </View>
 );
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  topHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 16 },
-  headerTitle: { fontSize: 20, fontWeight: 'bold' },
-  backButton: { padding: 4 },
-  scrollContent: { padding: 20 },
-  progressContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: 30, gap: 10 },
-  stepItem: { alignItems: 'center', gap: 6 },
-  stepCircle: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  stepLabel: { fontSize: 11, fontWeight: 'bold' },
-  progressLine: { flex: 1, height: 2, maxWidth: 40, marginTop: -20 },
-  sectionCard: { padding: 20, borderRadius: 24, borderWidth: 1, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 10 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 20 },
-  sectionTitle: { fontSize: 17, fontWeight: 'bold' },
-  inputGrid: { gap: 16 },
-  inputGroup: { gap: 6 },
-  inputLabel: { fontSize: 12, fontWeight: 'bold', marginLeft: 4 },
-  locationHelp: { fontSize: 12, marginLeft: 4, marginTop: 2 },
-  inputField: { height: 54, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontSize: 15, fontWeight: '500' },
-  methodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  methodItem: { width: '47%', height: 64, borderRadius: 16, borderWidth: 1, position: 'relative', overflow: 'hidden' },
-  methodContent: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 },
-  methodImg: { width: 32, height: 32 },
-  methodName: { fontSize: 13, fontWeight: 'bold' },
-  checkCircle: { position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  summaryCard: { padding: 20, borderRadius: 24, borderWidth: 1, marginTop: 20 },
-  itemList: { gap: 16, marginBottom: 20 },
-  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  itemThumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: '#F3F4F6' },
-  itemMeta: { flex: 1 },
-  itemName: { fontSize: 14, fontWeight: 'bold' },
-  itemSub: { fontSize: 12 },
-  itemTotal: { fontSize: 14, fontWeight: 'bold' },
-  priceContainer: { gap: 10, borderTopWidth: 1, borderTopColor: 'rgba(0,0,0,0.05)', paddingTop: 16 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  backButton: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
+  headerTitle: { fontSize: 18, fontWeight: '800' },
+  stepSubtitle: { fontSize: 12, fontWeight: '600' },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 24 },
+  addressCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 18,
+  },
+  addressTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  addressTitleWrap: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, flex: 1 },
+  addressTitle: { fontSize: 14, fontWeight: '800' },
+  addressText: { fontSize: 12, marginTop: 2, lineHeight: 17 },
+  changeLink: { fontSize: 13, fontWeight: '700' },
+  mapStrip: {
+    height: 92,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  mapGridLineH: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '48%',
+    height: 2,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+  },
+  mapGridLineV: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '52%',
+    width: 2,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+  },
+  viewMapPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  viewMapText: { fontSize: 11, fontWeight: '700' },
+  editAddressFields: { gap: 10, marginTop: 12 },
+  inlineInput: {
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  sectionHeading: { fontSize: 15, fontWeight: '800', marginBottom: 10 },
+  methodGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 16,
+  },
+  methodTile: {
+    width: '48.2%',
+    borderRadius: 14,
+    borderWidth: 1.3,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  methodIconWrap: { height: 32, justifyContent: 'center', alignItems: 'center', marginBottom: 6 },
+  methodImg: { width: 30, height: 30, borderRadius: 6 },
+  methodName: { fontSize: 12.5, fontWeight: '700', textAlign: 'center' },
+  checkCircle: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  summaryCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 8,
+  },
   priceRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  priceLabel: { fontSize: 14 },
-  priceVal: { fontSize: 14, fontWeight: 'bold' },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, paddingTop: 16, marginTop: 6 },
-  totalLabel: { fontSize: 18, fontWeight: 'bold' },
-  totalValue: { fontSize: 22, fontWeight: 'bold' },
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 16, borderTopWidth: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: 1 },
+  priceLabel: { fontSize: 13.5, fontWeight: '500' },
+  priceVal: { fontSize: 13.5, fontWeight: '700' },
+  dashedDivider: {
+    borderBottomWidth: 1,
+    borderStyle: 'dashed',
+    marginVertical: 4,
+  },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  totalLabel: { fontSize: 15, fontWeight: '800' },
+  totalValue: { fontSize: 16, fontWeight: '900' },
+  footer: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 10,
+    borderTopWidth: 1,
+  },
+  payBtn: {
+    height: 52,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  payBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  trustCaption: { textAlign: 'center', fontSize: 11, fontWeight: '500', marginTop: 8 },
 });

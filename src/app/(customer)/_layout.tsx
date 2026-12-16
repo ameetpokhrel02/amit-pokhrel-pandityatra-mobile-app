@@ -135,6 +135,9 @@ function LayoutContent() {
             name={screen}
             options={{
               href: null,
+              ...(screen === 'cart' || screen === 'checkout'
+                ? { tabBarStyle: { display: 'none' } }
+                : {}),
             }}
           />
         ))}

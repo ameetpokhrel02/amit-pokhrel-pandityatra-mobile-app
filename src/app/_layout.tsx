@@ -1,9 +1,18 @@
-import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
+import { Stack, usePathname, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState, useRef } from 'react';
 import 'react-native-reanimated';
 import { ThemeProvider, useTheme } from '@/store/ThemeContext';
-import { StatusBar } from 'react-native';
+import { Linking, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import {
+  checkRemoteConfig,
+  installGlobalCrashHandler,
+  recordScreenLoad,
+  reportFatalCrash,
+  startObserveSession,
+  stopObserveSession,
+  type RemoteObserveConfig,
+} from '@/services/observe';
 import { useAuthStore } from '@/store/auth.store';
 import { useNotifications } from '@/hooks/useNotifications';
 import '@/i18n'; // Initialize i18n
@@ -39,12 +48,54 @@ function VideoCallContainer() {
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+class ObserveErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected error' };
+  }
+
+  componentDidCatch(error: Error) {
+    void reportFatalCrash(error, 'ErrorBoundary');
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#FAF7F2' }}>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: '#1C1917', marginBottom: 8 }}>
+            Something went wrong
+          </Text>
+          <Text style={{ fontSize: 13, color: '#57534E', textAlign: 'center', marginBottom: 16 }}>
+            {this.state.message}
+          </Text>
+          <TouchableOpacity
+            onPress={() => this.setState({ hasError: false, message: '' })}
+            style={{ backgroundColor: '#D95D39', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function RootLayoutContent() {
   const { initialize, isLoading, isAuthenticated, role } = useAuthStore();
   const { detectLocation } = useLocationStore();
   useNotifications();
   const segments = useSegments();
+  const pathname = usePathname();
   const router = useRouter();
+  const [remoteGate, setRemoteGate] = useState<RemoteObserveConfig | null>(null);
 
   const [isNavigationReady, setIsNavigationReady] = useState(false);
   const lastNavPath = useRef<string>('');
@@ -65,13 +116,29 @@ export default function RootLayout() {
   useEffect(() => {
     initialize();
     detectLocation(); // Auto-detect location on app load
+    installGlobalCrashHandler(() => pathname || lastNavPath.current || 'root');
+    void startObserveSession();
+    void checkRemoteConfig().then((cfg) => {
+      if (cfg && (cfg.maintenance_mode || cfg.force_update)) {
+        setRemoteGate(cfg);
+      }
+    });
 
     // Set navigation ready after a short initial delay to show the orange splash screen (2.5s)
     const readyTimer = setTimeout(() => {
       setIsNavigationReady(true);
     }, 2500);
-    return () => clearTimeout(readyTimer);
+    return () => {
+      clearTimeout(readyTimer);
+      stopObserveSession();
+    };
   }, []);
+
+  useEffect(() => {
+    if (pathname) {
+      recordScreenLoad(pathname);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     if (!isLoading && isNavigationReady && (fontsLoaded || fontError)) {
@@ -185,6 +252,29 @@ export default function RootLayout() {
     console.log('[Navigation] Final State:', { isAuthenticated, role, currentPath });
   }, [isAuthenticated, role, segments, isNavigationReady, isLoading, isNavigationMounted]);
 
+  if (remoteGate?.maintenance_mode || remoteGate?.force_update) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#FAF7F2' }}>
+        <Text style={{ fontSize: 20, fontWeight: '700', color: '#1C1917', marginBottom: 8, textAlign: 'center' }}>
+          {remoteGate.maintenance_mode ? 'Scheduled Maintenance' : 'Update Required'}
+        </Text>
+        <Text style={{ fontSize: 14, color: '#57534E', textAlign: 'center', marginBottom: 20 }}>
+          {remoteGate.maintenance_mode
+            ? (remoteGate.release_notes || 'PanditYatra is currently undergoing maintenance. Please check back shortly.')
+            : `Please update to PanditYatra v${remoteGate.latest_version} to continue.`}
+        </Text>
+        {remoteGate.force_update && remoteGate.store_url ? (
+          <TouchableOpacity
+            onPress={() => void Linking.openURL(remoteGate.store_url)}
+            style={{ backgroundColor: '#D95D39', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Update Now</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <StripeProvider publishableKey={process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || 'pk_test_placeholder'}>
       <ThemeProvider>
@@ -210,5 +300,13 @@ export default function RootLayout() {
       </ThemeProvider>
       <Toast />
     </StripeProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ObserveErrorBoundary>
+      <RootLayoutContent />
+    </ObserveErrorBoundary>
   );
 }

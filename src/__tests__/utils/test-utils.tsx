@@ -31,7 +31,7 @@ export const waitFor = async (callback: () => void, timeout = 3000) => {
 
 // Helper to flush promises
 export const flushPromises = () =>
-  new Promise((resolve) => setImmediate(resolve));
+  new Promise<void>((resolve) => setImmediate(resolve));
 
 // Helper to advance timers and flush promises
 export const advanceTimersAndFlush = async (ms: number) => {
