@@ -1,38 +1,51 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  ActivityIndicator, RefreshControl
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Switch,
+  ActivityIndicator,
+  RefreshControl,
+  StatusBar,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import Toast from 'react-native-toast-message';
+
 import { useTheme } from '@/store/ThemeContext';
 import { useVendorDashboard } from '@/hooks/vendor/useVendorDashboard';
-import { Image } from 'expo-image';
+import { updateProduct, VendorProduct } from '@/services/vendor.service';
 import { getImageUrl } from '@/utils/image';
-import { ScreenshotButton } from '@/components/ui/ScreenshotButton';
 
-const StatCard = ({ icon, label, value, color, colors }: any) => (
-  <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-    <View style={[styles.statIconWrap, { backgroundColor: color + '15' }]}>
-      {icon}
-    </View>
-    <View style={styles.statInfo}>
-        <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
-        <Text style={[styles.statLabel, { color: colors.text }]}>{label}</Text>
-    </View>
-  </View>
-);
-
-export default function VendorDashboard() {
-  const insets = useSafeAreaInsets();
-  const { 
-    profile, stats, products, recentOrders, lowStockItems, 
-    loading, refreshing, onRefresh, loadData, router 
-  } = useVendorDashboard();
+export default function VendorInventoryScreen() {
+  const router = useRouter();
   const { colors, theme } = useTheme();
   const isDark = theme === 'dark';
-  const analyticsRef = useRef<View>(null);
+
+  const {
+    profile,
+    products,
+    loading,
+    refreshing,
+    onRefresh,
+    loadData,
+  } = useVendorDashboard();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [localStocks, setLocalStocks] = useState<Record<number, number>>({});
+  const [localActive, setLocalActive] = useState<Record<number, boolean>>({});
+
+  const bgPaper = isDark ? colors.background : '#FAF7F2';
+  const cardBg = isDark ? colors.card : '#FFFFFF';
+  const borderSand = isDark ? colors.border : '#E6DFD3';
+  const textCharcoal = isDark ? colors.text : '#231F1A';
+  const textMuted = isDark ? colors.text + '80' : '#6E6456';
+  const accentTerracotta = '#D95D39';
 
   useFocusEffect(
     useCallback(() => {
@@ -40,276 +53,365 @@ export default function VendorDashboard() {
     }, [loadData])
   );
 
-  const isVerified = profile?.is_verified;
+  const getStock = (p: VendorProduct) =>
+    localStocks[p.id] !== undefined ? localStocks[p.id] : (p.stock_quantity ?? 0);
+
+  const isProductActive = (p: VendorProduct) =>
+    localActive[p.id] !== undefined
+      ? localActive[p.id]
+      : ((p as any).is_active ?? p.is_approved ?? true);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) => {
+      const sku = String((p as any).sku || `PY-${p.id}`).toLowerCase();
+      return p.name.toLowerCase().includes(q) || sku.includes(q);
+    });
+  }, [products, searchQuery]);
+
+  const kpis = useMemo(() => {
+    const total = products.length;
+    const lowStock = products.filter((p) => {
+      const s = getStock(p);
+      return s > 0 && s <= 5;
+    }).length;
+    const outOfStock = products.filter((p) => getStock(p) <= 0).length;
+    return { total, lowStock, outOfStock };
+  }, [products, localStocks]);
+
+  const handleStepStock = async (item: VendorProduct, delta: number) => {
+    const current = getStock(item);
+    const next = Math.max(0, current + delta);
+    if (next === current) return;
+
+    setLocalStocks((prev) => ({ ...prev, [item.id]: next }));
+    try {
+      await updateProduct(item.id, { stock_quantity: next });
+    } catch {
+      setLocalStocks((prev) => ({ ...prev, [item.id]: current }));
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: 'Could not update stock count.' });
+    }
+  };
+
+  const handleToggleActive = async (item: VendorProduct, value: boolean) => {
+    const prevVal = isProductActive(item);
+    setLocalActive((prev) => ({ ...prev, [item.id]: value }));
+    try {
+      await updateProduct(item.id, { is_active: value });
+    } catch {
+      setLocalActive((prev) => ({ ...prev, [item.id]: prevVal }));
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: 'Could not update product status.' });
+    }
+  };
+
+  const shopLogoUri = profile?.profile_pic ? getImageUrl(profile.profile_pic) : null;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 20, paddingBottom: 20 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.greeting, { color: colors.text, opacity: 0.6 }]}>WELCOME BACK,</Text>
-          <Text style={[styles.shopName, { color: colors.text }]} numberOfLines={1}>
-            {profile?.shop_name || profile?.full_name || 'Vendor'}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <ScreenshotButton
-            captureRef={analyticsRef}
-            label=""
-            variant="ghost"
-            style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}
-          />
-          <TouchableOpacity
-            style={[styles.headerBtn, { backgroundColor: colors.card, overflow: 'hidden' }]}
-            onPress={() => router.push('/(vendor)/profile' as any)}
-          >
-            {profile?.profile_pic ? (
-              <Image
-                source={{ uri: getImageUrl(profile.profile_pic) || profile.profile_pic }}
-                style={{ width: '100%', height: '100%' }}
-                contentFit="cover"
-              />
-            ) : (
-              <Ionicons name="business-outline" size={24} color={colors.primary} />
-            )}
-          </TouchableOpacity>
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: bgPaper }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+      {/* 1. Centered VENDOR PORTAL Pill & Shop Header */}
+      <View style={styles.portalPillWrap}>
+        <View style={[styles.portalPill, { backgroundColor: isDark ? accentTerracotta + '22' : '#F3ECE2' }]}>
+          <Text style={[styles.portalPillText, { color: accentTerracotta }]}>VENDOR PORTAL</Text>
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 160 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-      >
-        {/* Pending Approval Banner */}
-        {isVerified === false && (
-          <View style={[styles.pendingBanner, { backgroundColor: isDark ? '#3B2200' : '#FEF3C7', borderColor: isDark ? '#4B3F2E' : '#F59E0B' }]}>
-            <Ionicons name="time" size={22} color="#D97706" />
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={{ color: isDark ? '#E5D5C5' : '#92400E', fontWeight: 'bold', fontSize: 14 }}>Pending Verification</Text>
-              <Text style={{ color: isDark ? '#D1BFA9' : '#B45309', fontSize: 12, marginTop: 2 }}>Your shop is under review by admin.</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Analytics Capture View */}
-        <View ref={analyticsRef} collapsable={false} style={{ backgroundColor: colors.background }}>
-          {/* Balance Hero Card */}
-          <View style={[styles.balanceCard, { backgroundColor: colors.primary }]}>
-            <View style={styles.balanceHeader}>
-              <Ionicons name="wallet-outline" size={20} color="rgba(255,255,255,0.8)" />
-              <Text style={styles.balanceLabel}>CURRENT BALANCE</Text>
-            </View>
-            <Text style={styles.balanceAmount}>
-              NPR {stats ? parseFloat(stats.current_balance || '0').toLocaleString() : '—'}
-            </Text>
-            <TouchableOpacity
-              style={styles.payoutBtn}
-              onPress={() => router.push('/(vendor)/profile' as any)}
-            >
-              <Ionicons name="cash-outline" size={16} color={colors.primary} />
-              <Text style={[styles.payoutBtnText, { color: colors.primary }]}>Request Payout</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Stats Grid */}
-          {loading ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} size="large" />
-          ) : (
-            <View style={styles.statsGrid}>
-              <StatCard
-                icon={<Ionicons name="cash-outline" size={22} color="#10B981" />}
-                label="Revenue" value={`NPR ${stats?.total_revenue?.toLocaleString() ?? 0}`}
-                color="#10B981" colors={colors}
-              />
-              <StatCard
-                icon={<Ionicons name="receipt-outline" size={22} color="#3B82F6" />}
-                label="Orders" value={stats?.total_orders ?? 0}
-                color="#3B82F6" colors={colors}
-              />
-              <StatCard
-                icon={<Ionicons name="cube-outline" size={22} color={colors.primary} />}
-                label="Products" value={stats?.total_products ?? 0}
-                color={colors.primary} colors={colors}
-              />
-              <StatCard
-                icon={<Ionicons name="warning-outline" size={22} color="#F59E0B" />}
-                label="Low Stock" value={stats?.low_stock_count ?? 0}
-                color="#F59E0B" colors={colors}
-              />
-            </View>
-          )}
-        </View>
-
-        {!loading && (
-          <>
-
-            {/* Low Stock Alerts */}
-            {lowStockItems.length > 0 && (
-              <View style={styles.sectionContainer}>
-                <View style={styles.sectionHeader}>
-                  <Text style={[styles.sectionTitle, { color: colors.text }]}>Low Stock Alerts</Text>
-                  <TouchableOpacity onPress={() => router.push('/(vendor)/products')}>
-                    <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 13 }}>View All</Text>
-                  </TouchableOpacity>
-                </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-                  {lowStockItems.map(item => (
-                    <TouchableOpacity 
-                      key={item.id} 
-                      style={[styles.stockItemCard, { backgroundColor: colors.card, borderColor: '#FF980040' }]}
-                      onPress={() => router.push({ pathname: '/(vendor)/products/[id]' as any, params: { id: item.id } })}
-                    >
-                      <Image source={{ uri: getImageUrl(item.image) || item.image }} style={styles.stockImg} contentFit="cover" />
-                      <View style={styles.stockInfo}>
-                        <Text style={[styles.stockName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
-                        <Text style={{ color: '#FF9800', fontWeight: '800', fontSize: 11 }}>Only {item.stock_quantity} left</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
+      <View style={[styles.shopHeader, { borderBottomColor: borderSand }]}>
+        <TouchableOpacity
+          style={styles.shopHeaderLeft}
+          onPress={() => router.push('/(vendor)/profile' as any)}
+          activeOpacity={0.85}
+        >
+          <View style={[styles.shopAvatar, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            {shopLogoUri ? (
+              <Image source={{ uri: shopLogoUri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+            ) : (
+              <Ionicons name="storefront" size={20} color={accentTerracotta} />
             )}
-
-            {/* Recent Orders */}
-            <View style={styles.sectionContainer}>
-              <View style={styles.sectionHeader}>
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Activity</Text>
-                <TouchableOpacity onPress={() => router.push('/(vendor)/orders')}>
-                  <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 13 }}>View Orders</Text>
-                </TouchableOpacity>
-              </View>
-              {recentOrders.length === 0 ? (
-                <View style={[styles.recentEmpty, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                  <Text style={{ color: colors.text + '60', fontWeight: '600' }}>No recent orders</Text>
-                </View>
-              ) : (
-                <View style={{ gap: 10 }}>
-                  {recentOrders.map(order => (
-                    <TouchableOpacity 
-                      key={order.id} 
-                      style={[styles.activityRow, { backgroundColor: colors.card, borderColor: colors.border }]}
-                      onPress={() => router.push({ pathname: '/(vendor)/orders/[id]' as any, params: { id: order.id } })}
-                    >
-                      <View style={[styles.activityIcon, { backgroundColor: colors.primary + '15' }]}>
-                        <Ionicons name="receipt-outline" size={20} color={colors.primary} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.activityTitle, { color: colors.text }]}>Order #{order.id}</Text>
-                        <Text style={[styles.activitySubtitle, { color: colors.text + '60' }]}>{order.customer_name} • NPR {order.total_amount}</Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={16} color={colors.text + '30'} />
-                    </TouchableOpacity>
-                  ))}
-                </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={styles.shopNameRow}>
+              <Text style={[styles.shopName, { color: textCharcoal }]} numberOfLines={1}>
+                {profile?.shop_name || profile?.full_name || 'Ganesh Puja Bhandar'}
+              </Text>
+              {profile?.is_verified !== false && (
+                <Ionicons name="checkmark-circle" size={15} color="#16A34A" />
               )}
             </View>
-          </>
-        )}
+            <View style={styles.storeStatusRow}>
+              <Text style={[styles.storeStatusText, { color: textMuted }]}>Vendor Portal • Store Open</Text>
+              <View style={styles.onlineDot} />
+            </View>
+          </View>
+        </TouchableOpacity>
 
-        {/* Shop Management */}
-        <View style={styles.quickActionsContainer}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Shop Management</Text>
-          <View style={styles.quickGrid}>
-            {[
-              { label: 'Add Item', icon: 'add-circle-outline', color: '#F97316', path: '/(vendor)/products/new' },
-              { label: 'Orders', icon: 'list-outline', color: '#6366F1', path: '/(vendor)/orders' },
-              { label: 'My Listing', icon: 'briefcase-outline', color: '#10B981', path: '/(vendor)/products' },
-            ].map(item => (
-              <TouchableOpacity
-                key={item.label}
-                style={[styles.quickItem, { backgroundColor: colors.card, borderColor: colors.border }]}
-                onPress={() => router.push(item.path as any)}
-              >
-                <View style={[styles.quickIcon, { backgroundColor: item.color + '10' }]}>
-                    <Ionicons name={item.icon as any} size={28} color={item.color} />
-                </View>
-                <Text style={[styles.quickLabel, { color: colors.text }]}>{item.label}</Text>
-              </TouchableOpacity>
-            ))}
+        <TouchableOpacity
+          style={[styles.addProductBtn, { backgroundColor: accentTerracotta }]}
+          onPress={() => router.push('/(vendor)/products/new' as any)}
+          activeOpacity={0.88}
+        >
+          <Ionicons name="add" size={16} color="#FFFFFF" />
+          <Text style={styles.addProductText}>Add Product</Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentTerracotta} />}
+      >
+        {/* 2. Search Bar */}
+        <View style={[styles.searchBox, { backgroundColor: cardBg, borderColor: borderSand }]}>
+          <Ionicons name="search" size={18} color={textMuted} />
+          <TextInput
+            style={[styles.searchInput, { color: textCharcoal }]}
+            placeholder="Search products by name, SKU..."
+            placeholderTextColor={textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+        </View>
+
+        {/* 3-Column Stock KPI Strip */}
+        <View style={styles.kpiRow}>
+          <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <Text style={[styles.kpiLabel, { color: textMuted }]}>Total Products</Text>
+            <Text style={[styles.kpiValue, { color: textCharcoal }]}>{kpis.total}</Text>
+          </View>
+          <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <Text style={[styles.kpiLabel, { color: textMuted }]}>Low Stock</Text>
+            <Text style={[styles.kpiValue, { color: '#D97706' }]}>{kpis.lowStock}</Text>
+          </View>
+          <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <Text style={[styles.kpiLabel, { color: textMuted }]}>Out of Stock</Text>
+            <Text style={[styles.kpiValue, { color: '#C62828' }]}>{kpis.outOfStock}</Text>
           </View>
         </View>
 
-        {/* App Feedback Section */}
-        <View style={{ paddingHorizontal: 20, marginTop: 32, marginBottom: 40 }}>
-          <TouchableOpacity
-            style={[
-              styles.feedbackBanner,
-              { backgroundColor: colors.card, borderColor: colors.border }
-            ]}
-            onPress={() => router.push('/(customer)/reviews/app-reviews' as any)}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <View style={[styles.feedbackIconWrap, { backgroundColor: colors.primary + '20' }]}>
-                <Image
-                  source={require('@/assets/images/pandit-logo.png')}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                />
-              </View>
-              <View style={{ marginLeft: 16 }}>
-                <Text style={[styles.feedbackTitle, { color: colors.text }]}>Love PanditYatra?</Text>
-                <Text style={[styles.feedbackSubtitle, { color: colors.text + '80' }]}>Share your feedback with us</Text>
-              </View>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.text + '50'} />
-          </TouchableOpacity>
-        </View>
+        {/* 3. Product Inventory Cards */}
+        {loading && products.length === 0 ? (
+          <ActivityIndicator color={accentTerracotta} size="large" style={{ marginTop: 40 }} />
+        ) : filteredProducts.length === 0 ? (
+          <View style={[styles.emptyCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <MaterialCommunityIcons name="package-variant-closed" size={44} color={textMuted} />
+            <Text style={[styles.emptyTitle, { color: textCharcoal }]}>No products found</Text>
+            <Text style={[styles.emptySub, { color: textMuted }]}>
+              Tap &quot;+ Add Product&quot; to list your Samagri items.
+            </Text>
+          </View>
+        ) : (
+          <View style={{ gap: 12 }}>
+            {filteredProducts.map((item) => {
+              const stock = getStock(item);
+              const active = isProductActive(item);
+              const imgUri = item.image ? getImageUrl(item.image) : null;
+              const sku = (item as any).sku || `PY-${item.id}`;
+              const categoryName = (item as any).category_name || 'Puja Essentials';
+
+              const stockColor = stock <= 0 ? '#C62828' : stock <= 5 ? '#D97706' : '#16A34A';
+              const stockLabel =
+                stock <= 0
+                  ? '● Out of Stock'
+                  : stock <= 5
+                  ? `▲ ${stock} Low Stock`
+                  : `● ${stock} in Stock`;
+
+              return (
+                <View key={item.id} style={[styles.productCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+                  {/* Top Row */}
+                  <View style={styles.productTopRow}>
+                    <View style={[styles.thumbBox, { backgroundColor: bgPaper, borderColor: borderSand }]}>
+                      {imgUri ? (
+                        <Image source={{ uri: imgUri }} style={styles.thumbImg} contentFit="cover" />
+                      ) : (
+                        <MaterialCommunityIcons name="image-off-outline" size={24} color={textMuted} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.productTitle, { color: textCharcoal }]} numberOfLines={2}>
+                        {item.name}
+                      </Text>
+                      <Text style={[styles.productMeta, { color: textMuted }]}>SKU: {sku}</Text>
+                      <Text style={[styles.productMeta, { color: textMuted }]}>Category: {categoryName}</Text>
+                    </View>
+                  </View>
+
+                  {/* Middle Row */}
+                  <View style={styles.productMiddleRow}>
+                    <Text style={[styles.productPrice, { color: textCharcoal }]}>
+                      NPR {Number(item.price).toLocaleString()}
+                    </Text>
+                    <Text style={[styles.stockBadgeText, { color: stockColor }]}>{stockLabel}</Text>
+                  </View>
+
+                  <View style={[styles.cardDivider, { backgroundColor: borderSand }]} />
+
+                  {/* Bottom Row */}
+                  <View style={styles.productBottomRow}>
+                    <View style={styles.activeToggleWrap}>
+                      <Switch
+                        value={active}
+                        onValueChange={(val) => handleToggleActive(item, val)}
+                        trackColor={{ false: '#D1D5DB', true: '#16A34A' }}
+                        thumbColor="#FFFFFF"
+                      />
+                      <Text style={[styles.activeLabel, { color: textCharcoal }]}>Active</Text>
+                    </View>
+
+                    <View style={styles.bottomActions}>
+                      <TouchableOpacity
+                        style={[styles.pencilBtn, { borderColor: borderSand }]}
+                        onPress={() =>
+                          router.push({ pathname: '/(vendor)/products/[id]' as any, params: { id: item.id } })
+                        }
+                      >
+                        <Ionicons name="pencil-outline" size={15} color={textMuted} />
+                      </TouchableOpacity>
+
+                      <View style={[styles.stepperBox, { backgroundColor: bgPaper, borderColor: borderSand }]}>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleStepStock(item, -1)}>
+                          <Ionicons name="remove" size={14} color={textCharcoal} />
+                        </TouchableOpacity>
+                        <Text style={[styles.stepperValue, { color: textCharcoal }]}>{stock}</Text>
+                        <TouchableOpacity style={styles.stepperBtn} onPress={() => handleStepStock(item, 1)}>
+                          <Ionicons name="add" size={14} color={textCharcoal} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20,
+  portalPillWrap: { alignItems: 'center', paddingTop: 6, paddingBottom: 6 },
+  portalPill: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999 },
+  portalPillText: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  shopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    gap: 10,
   },
-  greeting: { fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
-  shopName: { fontSize: 24, fontWeight: 'bold', marginTop: 4 },
-  headerBtn: { width: 48, height: 48, borderRadius: 16, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(0,0,0,0.05)' },
-  pendingBanner: {
-    flexDirection: 'row', alignItems: 'center', margin: 20,
-    padding: 16, borderRadius: 16, borderWidth: 1,
+  shopHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  shopAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  balanceCard: {
-    margin: 20, borderRadius: 24, padding: 24, alignItems: 'center',
-    shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 5
+  shopNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  shopName: { fontSize: 15, fontWeight: '800', flexShrink: 1 },
+  storeStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+  storeStatusText: { fontSize: 11.5, fontWeight: '500' },
+  onlineDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#16A34A' },
+  addProductBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
   },
-  balanceHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  balanceLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  balanceAmount: { color: '#FFF', fontSize: 36, fontWeight: 'bold', marginBottom: 16 },
-  payoutBtn: {
-    flexDirection: 'row', gap: 8, alignItems: 'center',
-    backgroundColor: '#FFF', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 14,
+  addProductText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  scrollContent: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 100 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    marginBottom: 12,
   },
-  payoutBtnText: { fontWeight: 'bold', fontSize: 14 },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, gap: 12 },
-  statCard: { width: '47%', padding: 16, borderRadius: 20, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  statIconWrap: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  statInfo: { flex: 1 },
-  statValue: { fontSize: 18, fontWeight: 'bold' },
-  statLabel: { fontSize: 11, opacity: 0.6, fontWeight: '600' },
-  sectionContainer: { marginTop: 24, paddingHorizontal: 20 },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold' },
-  stockItemCard: { width: 140, borderRadius: 18, borderWidth: 1, padding: 10, gap: 8 },
-  stockImg: { width: '100%', height: 90, borderRadius: 12 },
-  stockInfo: { gap: 2 },
-  stockName: { fontSize: 13, fontWeight: '700' },
-  recentEmpty: { padding: 20, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center' },
-  activityRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 18, borderWidth: 1, gap: 12 },
-  activityIcon: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  activityTitle: { fontSize: 14, fontWeight: '700' },
-  activitySubtitle: { fontSize: 12, marginTop: 2 },
-  quickActionsContainer: { marginTop: 30, paddingHorizontal: 20 },
-  quickGrid: { flexDirection: 'row', gap: 12 },
-  quickItem: { flex: 1, padding: 16, borderRadius: 20, borderWidth: 1, alignItems: 'center', gap: 12 },
-  quickIcon: { width: 56, height: 56, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  quickLabel: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
-  feedbackBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, borderRadius: 24, borderWidth: 1 },
-  feedbackIconWrap: { width: 48, height: 48, borderRadius: 24, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
-  feedbackTitle: { fontSize: 16, fontWeight: '800' },
-  feedbackSubtitle: { fontSize: 12 },
+  searchInput: { flex: 1, fontSize: 13.5, fontWeight: '500' },
+  kpiRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  kpiCard: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+  },
+  kpiLabel: { fontSize: 11, fontWeight: '600' },
+  kpiValue: { fontSize: 20, fontWeight: '900', marginTop: 4 },
+  productCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+  },
+  productTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  thumbBox: {
+    width: 66,
+    height: 66,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  thumbImg: { width: '100%', height: '100%' },
+  productTitle: { fontSize: 14.5, fontWeight: '800' },
+  productMeta: { fontSize: 11.5, fontWeight: '500', marginTop: 2 },
+  productMiddleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  productPrice: { fontSize: 15, fontWeight: '800' },
+  stockBadgeText: { fontSize: 12, fontWeight: '700' },
+  cardDivider: { height: 1, marginVertical: 10 },
+  productBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  activeToggleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  activeLabel: { fontSize: 13, fontWeight: '600' },
+  bottomActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pencilBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 4,
+    height: 32,
+  },
+  stepperBtn: { width: 26, height: 28, alignItems: 'center', justifyContent: 'center' },
+  stepperValue: { paddingHorizontal: 8, fontSize: 13, fontWeight: '800' },
+  emptyCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 32,
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  emptyTitle: { fontSize: 16, fontWeight: '800' },
+  emptySub: { fontSize: 13, textAlign: 'center' },
 });

@@ -1,18 +1,15 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import React, { useRef, useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Animated,
   StatusBar,
   RefreshControl,
-  FlatList,
   StyleSheet,
   TextInput,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -22,6 +19,7 @@ import dayjs from 'dayjs';
 
 import { useAuthStore } from '@/store/auth.store';
 import { useCartStore } from '@/store/cart.store';
+import { useLocationStore } from '@/store/location.store';
 import { useNotificationStore } from '@/store/notification.store';
 import { useTheme } from '@/store/ThemeContext';
 import { useTranslation } from 'react-i18next';
@@ -37,30 +35,6 @@ import { useDashboardData } from '@/hooks/customer/useDashboardData';
 import { SamagriItem } from '@/services/api';
 
 
-const BANNERS = [
-  {
-    id: 1,
-    image: require('@/assets/images/hero_2.jpg'),
-    title: 'Divine Shanti',
-    subtitle: 'Spiritual Essentials & Holistic Goods',
-    link: undefined as string | undefined
-  },
-  {
-    id: 2,
-    image: require('@/assets/images/oils_products.jpg'),
-    title: 'Authentic Oils',
-    subtitle: 'Pure & Energized Spiritual Oils',
-    link: undefined as string | undefined
-  },
-  {
-    id: 3,
-    image: require('@/assets/images/hero_3.jpg'),
-    title: 'Sacred Rituals',
-    subtitle: 'Complete Samagri for Every Occasion',
-    link: undefined as string | undefined
-  }
-];
-
 const getCategoryIcon = (name: string): any => {
   const n = name.toLowerCase();
   if (n.includes('vedic')) return 'book-open-variant';
@@ -73,13 +47,20 @@ const getCategoryIcon = (name: string): any => {
 };
 
 export default function CustomerHomeScreen() {
-  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
+  const { countryName } = useLocationStore();
   const { colors, theme } = useTheme();
   const { t } = useTranslation();
   const isDark = theme === 'dark';
+
+  // Clean terracotta-saffron & warm paper palette (dark-mode aware)
+  const bgPaper = isDark ? colors.background : '#FAF7F2';
+  const cardBg = isDark ? colors.card : '#FFFFFF';
+  const borderSand = isDark ? colors.border : '#E6DFD3';
+  const textCharcoal = isDark ? colors.text : '#231F1A';
+  const accentTerracotta = '#D95D39';
 
   const { totalItems, addToCart } = useCartStore();
   const { unreadCount } = useNotificationStore();
@@ -110,19 +91,6 @@ export default function CustomerHomeScreen() {
     }, [refetch])
   );
 
-  const dynamicBanners = useMemo(() => {
-    if (apiBanners && apiBanners.length > 0) {
-      return apiBanners.map(b => ({
-        id: b.id,
-        image: b.mobile_image_url || b.image_url,
-        title: b.title,
-        subtitle: b.description,
-        link: b.link_url
-      }));
-    }
-    return BANNERS;
-  }, [apiBanners]);
-
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
 
@@ -140,27 +108,11 @@ export default function CustomerHomeScreen() {
     return filtered;
   }, [searchQuery, selectedCategoryId, services]);
 
-  const scrollX = useRef(new Animated.Value(0)).current;
-  const flatListRef = useRef<any>(null);
-  const currentIndexRef = useRef(0);
-  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const count = dynamicBanners.length;
-      if (count <= 1) return;
-      currentIndexRef.current = (currentIndexRef.current + 1) % count;
-      setActiveBannerIndex(currentIndexRef.current);
-      flatListRef.current?.scrollToIndex({ index: currentIndexRef.current, animated: true });
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [dynamicBanners]);
-
   const getTimeBasedGreeting = () => {
     const hour = dayjs().hour();
-    if (hour < 12) return t('goodMorning');
-    if (hour < 17) return t('goodAfternoon');
-    return t('goodEvening');
+    if (hour < 12) return t('goodMorning', { defaultValue: 'Good Morning' });
+    if (hour < 17) return t('goodAfternoon', { defaultValue: 'Good Afternoon' });
+    return t('goodEvening', { defaultValue: 'Good Evening' });
   };
 
   if (loading && !refreshing) {
@@ -178,15 +130,18 @@ export default function CustomerHomeScreen() {
     item.name.toLowerCase().includes('incense')
   ).slice(0, 6);
 
+  const firstName = user?.name?.trim()?.split(' ')[0] || 'Soul';
+  const locationLabel = countryName ? `Kathmandu, ${countryName}` : 'Kathmandu, Nepal';
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: bgPaper }]}>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} translucent backgroundColor="transparent" />
 
-      {/* Header */}
-      <View style={[styles.header, { 
-        paddingTop: insets.top + (Platform.OS === 'ios' ? 0 : 10),
-        backgroundColor: colors.card, 
-        borderBottomColor: colors.border + '30' 
+      {/* 1. Header Section */}
+      <View style={[styles.header, {
+        paddingTop: insets.top + (Platform.OS === 'ios' ? 6 : 12),
+        backgroundColor: bgPaper,
+        borderBottomColor: borderSand,
       }]}>
         <View style={styles.headerLeft}>
           <TouchableOpacity style={styles.avatarBtn} onPress={() => router.push('/(customer)/profile')}>
@@ -196,9 +151,13 @@ export default function CustomerHomeScreen() {
               contentFit="cover"
             />
           </TouchableOpacity>
-          <View>
-            <Text style={[styles.greetingLabel, { color: colors.text + '60' }]}>{getTimeBasedGreeting()}!</Text>
-            <Text style={[styles.greetingName, { color: colors.text }]}>Namaste, {user?.name?.split(' ')[0] || 'Soul'}!</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={[styles.greetingName, { color: textCharcoal }]} numberOfLines={1}>
+              Namaste, {firstName}!
+            </Text>
+            <Text style={[styles.greetingLabel, { color: textCharcoal + '85' }]} numberOfLines={1}>
+              {getTimeBasedGreeting()}! • {locationLabel}
+            </Text>
           </View>
         </View>
         <View style={styles.headerRight}>
@@ -206,112 +165,147 @@ export default function CustomerHomeScreen() {
             icon="notifications-outline"
             badgeCount={unreadCount}
             onPress={() => router.push('/notifications')}
-            colors={colors}
+            colors={{ ...colors, card: cardBg, border: borderSand, text: textCharcoal, primary: accentTerracotta }}
           />
           <HeaderActionBtn
-            icon="bag-handle-outline"
+            icon="cart-outline"
             badgeCount={totalItems}
             onPress={() => router.push('/(customer)/cart')}
-            colors={colors}
+            colors={{ ...colors, card: cardBg, border: borderSand, text: textCharcoal, primary: accentTerracotta }}
           />
         </View>
       </View>
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: 28 }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentTerracotta} />}
       >
         {bookings.length > 0 && <UpcomingSessionBanner booking={bookings[0]} role="customer" />}
 
-        {/* Banner Carousel */}
-        <View style={{ height: 132, marginBottom: 6, marginTop: 8 }}>
-          <FlatList
-            ref={flatListRef}
-            data={dynamicBanners}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            getItemLayout={(_, index) => ({
-              length: SCREEN_WIDTH,
-              offset: SCREEN_WIDTH * index,
-              index,
-            })}
-            onScrollToIndexFailed={(info) => {
-              const fallbackIndex = Math.max(0, Math.min(info.index, dynamicBanners.length - 1));
-              requestAnimationFrame(() => {
-                flatListRef.current?.scrollToOffset({
-                  offset: SCREEN_WIDTH * fallbackIndex,
-                  animated: true,
-                });
-              });
-            }}
-            onMomentumScrollEnd={(event) => {
-              currentIndexRef.current = Math.floor(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-              setActiveBannerIndex(currentIndexRef.current);
-            }}
-            renderItem={({ item }) => (
-              <View style={{ width: SCREEN_WIDTH, paddingHorizontal: 24, height: 132 }}>
-                <TouchableOpacity
-                    activeOpacity={0.9}
-                    style={[styles.bannerWrapper, { backgroundColor: colors.card }]}
-                    onPress={() => item.link ? router.push(item.link as any) : router.push('/(customer)/pandits')}
-                >
-                  <Image
-                    source={typeof item.image === 'string' ? { uri: getImageUrl(item.image) } : item.image}
-                    style={{ width: '100%', height: '100%' }}
-                    contentFit="cover"
-                  />
-                  <View style={styles.bannerOverlay}>
-                    <Text style={styles.bannerTitle} numberOfLines={1}>{item.title}</Text>
-                    <Text style={styles.bannerSubtitle} numberOfLines={1}>{item.subtitle}</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            )}
-            keyExtractor={item => item.id.toString()}
-          />
-        </View>
-        <View style={styles.bannerDots}>
-          {dynamicBanners.map((b, i) => (
-            <View
-              key={b.id}
-              style={[
-                styles.bannerDot,
-                { backgroundColor: i === activeBannerIndex ? colors.primary : colors.border },
-                i === activeBannerIndex && styles.bannerDotActive,
-              ]}
-            />
-          ))}
-        </View>
-
-        {/* Quick Utilities */}
-        <View style={styles.sectionWrap}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.utilityRowScroller}>
-            <UtilityItem title="Puja" icon="flame" onPress={() => router.push('/(customer)/services')} colors={colors} />
-            <UtilityItem title="Find Pandit" icon="people" onPress={() => router.push('/(customer)/pandits')} colors={colors} />
-            <UtilityItem title="Shop" icon="basket" onPress={() => router.push('/(customer)/shop')} colors={colors} />
-            <UtilityItem title="Kundali" icon="sparkles" onPress={() => handleAuthAction('/(customer)/kundali')} colors={colors} />
-            <UtilityItem title="Panchang" icon="calendar" onPress={() => router.push('/(customer)/panchang' as any)} colors={colors} />
-          </ScrollView>
-        </View>
-
-        {/* Ask AI */}
+        {/* 2. Hero AI Ritual Guide Banner */}
         <AskAiBanner onPress={() => handleAuthAction('/chat/ai-guide', { mode: 'ai' })} />
 
-        {/* Search */}
-        <View style={[styles.sectionWrap, { marginTop: 36 }]}>
-          <View style={[styles.searchContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Ionicons name="search" size={20} color={colors.primary} />
+        {/* 3. 4-Column Service Categories Grid */}
+        <View style={[styles.sectionWrap, { marginTop: 22 }]}>
+          <Text style={[styles.sectionTitle, { color: textCharcoal, marginBottom: 12 }]}>Service Categories</Text>
+          <View style={styles.serviceCategoryGrid}>
+            <ServiceCategoryCard
+              title="Puja"
+              icon="flame"
+              tint={isDark ? accentTerracotta + '22' : '#FDF3EF'}
+              iconColor="#D95D39"
+              onPress={() => router.push('/(customer)/services')}
+              cardBg={cardBg}
+              borderColor={borderSand}
+              textColor={textCharcoal}
+            />
+            <ServiceCategoryCard
+              title="Find Pandit"
+              icon="person"
+              tint={isDark ? accentTerracotta + '22' : '#FEF6EB'}
+              iconColor="#D97706"
+              onPress={() => router.push('/(customer)/pandits')}
+              cardBg={cardBg}
+              borderColor={borderSand}
+              textColor={textCharcoal}
+            />
+            <ServiceCategoryCard
+              title="Kundali"
+              icon="dharmachakra"
+              iconSet="mci"
+              tint={isDark ? accentTerracotta + '22' : '#FEF8E7'}
+              iconColor="#D97706"
+              onPress={() => handleAuthAction('/(customer)/kundali')}
+              cardBg={cardBg}
+              borderColor={borderSand}
+              textColor={textCharcoal}
+            />
+            <ServiceCategoryCard
+              title="Shop Samagri"
+              icon="basket"
+              tint={isDark ? accentTerracotta + '22' : '#FDF3EF'}
+              iconColor="#D95D39"
+              onPress={() => router.push('/(customer)/shop')}
+              cardBg={cardBg}
+              borderColor={borderSand}
+              textColor={textCharcoal}
+            />
+          </View>
+        </View>
+
+        {/* 4. Search Bar */}
+        <View style={[styles.sectionWrap, { marginTop: 16 }]}>
+          <View style={[styles.searchContainer, { backgroundColor: cardBg, borderColor: borderSand }]}>
             <TextInput
-              style={[styles.searchInput, { color: colors.text }]}
-              placeholder="Search Sacred Rituals..."
-              placeholderTextColor={colors.text + '40'}
+              style={[styles.searchInput, { color: textCharcoal }]}
+              placeholder="Search Pujas, Pandits, or Samagri..."
+              placeholderTextColor={textCharcoal + '55'}
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/(customer)/services')}
+              style={[styles.searchIconBtn, { backgroundColor: accentTerracotta }]}
+            >
+              <Ionicons name="search" size={18} color="#FFF" />
+            </TouchableOpacity>
           </View>
+        </View>
+
+        {/* 5. Popular Puja Ceremonies */}
+        <View style={[styles.sectionWrap, { marginTop: 22 }]}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: textCharcoal }]}>Popular Puja Ceremonies</Text>
+            <TouchableOpacity onPress={() => router.push('/(customer)/services')}>
+              <Text style={{ color: accentTerracotta, fontWeight: '700', fontSize: 13 }}>See All</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={{ gap: 12 }}>
+            {(filteredServices.length > 0 ? filteredServices.slice(0, 4) : []).map(service => (
+              <PopularPujaCard
+                key={service.id}
+                service={service}
+                router={router}
+                cardBg={cardBg}
+                borderColor={borderSand}
+                textColor={textCharcoal}
+                accentColor={accentTerracotta}
+              />
+            ))}
+            {filteredServices.length === 0 && (
+              <View style={[styles.emptyCeremonyCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+                <Text style={{ color: textCharcoal + '70', fontSize: 13, fontWeight: '600' }}>
+                  No matching ceremonies found.
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Category Filter */}
+        <View style={{ height: 54, marginTop: 20 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScrollFilter}>
+            <CategoryPill 
+                label="All" 
+                icon="flower-tulip" 
+                active={!selectedCategoryId} 
+                onPress={() => setSelectedCategoryId(null)} 
+                colors={{ ...colors, border: borderSand, text: textCharcoal, primary: accentTerracotta }} 
+            />
+            {categories.map(cat => (
+              <CategoryPill 
+                key={cat.id} 
+                label={cat.name} 
+                icon={getCategoryIcon(cat.name)} 
+                active={selectedCategoryId === cat.id} 
+                onPress={() => setSelectedCategoryId(cat.id)} 
+                colors={{ ...colors, border: borderSand, text: textCharcoal, primary: accentTerracotta }} 
+              />
+            ))}
+          </ScrollView>
         </View>
 
         {/* Align Your Stars (Kundali) */}
@@ -322,42 +316,6 @@ export default function CustomerHomeScreen() {
 
         {/* Sales Offers Banner */}
         <SalesOffersBanner banners={apiBanners} />
-
-        {/* Category Filter */}
-        <View style={{ height: 60, marginTop: 12 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScrollFilter}>
-            <CategoryPill 
-                label="All" 
-                icon="flower-tulip" 
-                active={!selectedCategoryId} 
-                onPress={() => setSelectedCategoryId(null)} 
-                colors={colors} 
-            />
-            {categories.map(cat => (
-              <CategoryPill 
-                key={cat.id} 
-                label={cat.name} 
-                icon={getCategoryIcon(cat.name)} 
-                active={selectedCategoryId === cat.id} 
-                onPress={() => setSelectedCategoryId(cat.id)} 
-                colors={colors} 
-              />
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Ritual Discovery */}
-        <View style={[styles.sectionWrap, { marginTop: 40 }]}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Ritual Discovery</Text>
-            <Text style={[styles.foundCount, { color: colors.primary }]}>{filteredServices.length} found</Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>
-            {filteredServices.map(service => (
-              <ServiceCard key={service.id} service={service} router={router} colors={colors} />
-            ))}
-          </ScrollView>
-        </View>
 
         <DailyPanchang />
 
@@ -464,12 +422,60 @@ const HeaderActionBtn = ({ icon, badgeCount, onPress, colors }: any) => (
   </TouchableOpacity>
 );
 
-const UtilityItem = ({ title, icon, onPress, colors }: any) => (
-  <TouchableOpacity style={[styles.utilityItem, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={onPress}>
-    <View style={[styles.utilityIconWrap, { backgroundColor: colors.primary + '10' }]}>
-      <Ionicons name={icon} size={20} color={colors.primary} />
+const ServiceCategoryCard = ({ title, icon, iconSet = 'ion', tint, iconColor, onPress, cardBg, borderColor, textColor }: any) => (
+  <TouchableOpacity
+    activeOpacity={0.85}
+    style={[styles.serviceCategoryCard, { backgroundColor: cardBg, borderColor }]}
+    onPress={onPress}
+  >
+    <View style={[styles.serviceCategoryIconBox, { backgroundColor: tint }]}>
+      {iconSet === 'mci' ? (
+        <MaterialCommunityIcons name={icon} size={23} color={iconColor} />
+      ) : (
+        <Ionicons name={icon} size={23} color={iconColor} />
+      )}
     </View>
-    <Text style={[styles.utilityText, { color: colors.text }]}>{title}</Text>
+    <Text style={[styles.serviceCategoryLabel, { color: textColor }]} numberOfLines={1}>
+      {title}
+    </Text>
+  </TouchableOpacity>
+);
+
+const PopularPujaCard = ({ service, router, cardBg, borderColor, textColor, accentColor }: any) => (
+  <TouchableOpacity
+    activeOpacity={0.9}
+    style={[styles.popularPujaCard, { backgroundColor: cardBg, borderColor }]}
+    onPress={() => router.push({ pathname: '/(customer)/booking', params: { serviceId: service.id } })}
+  >
+    <Image
+      source={service.image ? { uri: getImageUrl(service.image) || undefined } : require('@/assets/images/pandit-logo.png')}
+      style={styles.popularPujaThumb}
+      contentFit="cover"
+    />
+    <View style={styles.popularPujaInfo}>
+      <Text style={[styles.popularPujaTitle, { color: textColor }]} numberOfLines={1}>
+        {service.name}
+      </Text>
+      <Text style={[styles.popularPujaPrice, { color: textColor + '85' }]}>
+        Starting from Rs. {service.base_price || '1,200'}
+      </Text>
+      <View style={styles.popularPujaRatingRow}>
+        <Ionicons name="star" size={13} color="#F59E0B" />
+        <Text style={[styles.popularPujaRating, { color: textColor }]}>4.9</Text>
+      </View>
+      <View style={styles.popularPujaBottomRow}>
+        <View style={styles.popularPujaDurationRow}>
+          <Ionicons name="time-outline" size={13} color={textColor + '75'} />
+          <Text style={[styles.popularPujaDuration, { color: textColor + '80' }]}>
+            {service.base_duration_minutes || 60} mins
+          </Text>
+        </View>
+        <View style={styles.popularPujaBookNow}>
+          <Text style={[styles.popularPujaBookNowText, { color: accentColor }]}>Book Now</Text>
+          <Ionicons name="arrow-forward" size={13} color={accentColor} />
+        </View>
+      </View>
+    </View>
   </TouchableOpacity>
 );
 
@@ -480,25 +486,6 @@ const CategoryPill = ({ label, icon, active, onPress, colors }: any) => (
   >
     <MaterialCommunityIcons name={icon} size={16} color={active ? '#FFF' : colors.primary} />
     <Text style={[styles.catPillText, { color: active ? '#FFF' : colors.text }]}>{label}</Text>
-  </TouchableOpacity>
-);
-
-const ServiceCard = ({ service, router, colors }: any) => (
-  <TouchableOpacity
-    style={[styles.serviceCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-    onPress={() => router.push({ pathname: '/(customer)/pandits', params: { searchQuery: service.name } })}
-  >
-    <View style={styles.serviceImageWrap}>
-      <Image 
-        source={service.image ? { uri: getImageUrl(service.image) || undefined } : require('@/assets/images/pandit-logo.png')} 
-        style={{ width: '100%', height: '100%' }} 
-        contentFit="cover" 
-      />
-    </View>
-    <View style={styles.serviceInfo}>
-      <Text style={[styles.serviceName, { color: colors.text }]} numberOfLines={1}>{service.name}</Text>
-      <Text style={[styles.durationText, { color: colors.text + '80' }]}>Starting NPR {service.base_price}</Text>
-    </View>
   </TouchableOpacity>
 );
 
@@ -534,14 +521,14 @@ const Section = ({ title, onSeeAll, children, colors }: any) => (
 const styles = StyleSheet.create({
   container: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: { paddingHorizontal: 24, paddingVertical: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1 },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarBtn: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
+  header: { paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1 },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, paddingRight: 8 },
+  avatarBtn: { width: 42, height: 42, borderRadius: 21, overflow: 'hidden' },
   avatarImage: { width: '100%', height: '100%' },
-  greetingLabel: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1 },
-  greetingName: { fontSize: 18, fontWeight: '900' },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headerActionBtn: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1 },
+  greetingLabel: { fontSize: 11, fontWeight: '600', marginTop: 1 },
+  greetingName: { fontSize: 17, fontWeight: '900' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerActionBtn: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1 },
   badge: { position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 2 },
   badgeText: { color: '#FFF', fontSize: 9, fontWeight: '900' },
   bannerWrapper: { width: '100%', height: '100%', borderRadius: 18, overflow: 'hidden' },
@@ -555,16 +542,52 @@ const styles = StyleSheet.create({
   bannerDots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginBottom: 4 },
   bannerDot: { width: 6, height: 6, borderRadius: 3 },
   bannerDotActive: { width: 16 },
-  utilityRowScroller: { paddingRight: 24, gap: 12 },
-  utilityItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, gap: 10, borderWidth: 1 },
-  utilityIconWrap: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
-  utilityText: { fontSize: 13, fontWeight: '800' },
+  serviceCategoryGrid: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  serviceCategoryCard: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serviceCategoryIconBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 7,
+  },
+  serviceCategoryLabel: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  popularPujaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 12,
+  },
+  popularPujaThumb: { width: 84, height: 84, borderRadius: 14 },
+  popularPujaInfo: { flex: 1 },
+  popularPujaTitle: { fontSize: 15, fontWeight: '800' },
+  popularPujaPrice: { fontSize: 12, fontWeight: '500', marginTop: 2 },
+  popularPujaRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  popularPujaRating: { fontSize: 12, fontWeight: '700' },
+  popularPujaBottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  popularPujaDurationRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  popularPujaDuration: { fontSize: 12, fontWeight: '500' },
+  popularPujaBookNow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  popularPujaBookNowText: { fontSize: 12, fontWeight: '800' },
+  emptyCeremonyCard: { padding: 20, borderRadius: 16, borderWidth: 1, alignItems: 'center' },
   sectionWrap: { paddingHorizontal: 24, marginTop: 24 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   sectionTitle: { fontSize: 18, fontWeight: '900' },
   foundCount: { fontSize: 11, fontWeight: '800' },
-  searchContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, height: 50, borderRadius: 14, borderWidth: 1 },
-  searchInput: { flex: 1, marginLeft: 12, fontSize: 15, fontWeight: '600' },
+  searchContainer: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6, height: 50, borderRadius: 14, borderWidth: 1 },
+  searchInput: { flex: 1, fontSize: 14, fontWeight: '500' },
+  searchIconBtn: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   categoryScrollFilter: { paddingHorizontal: 24, gap: 10, alignItems: 'center' },
   catPill: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: 1, gap: 6 },
   catPillText: { fontSize: 12, fontWeight: '800' },

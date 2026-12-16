@@ -19,8 +19,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://amit-pokhrel-pandityatra.onrender.com/api/",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com"
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.83:8000/api/",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -31,7 +31,7 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://amit-pokhrel-pandityatra.onrender.com/api/",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "993632978293-112fmct4s5ka6hctm8nk9hh8r7kuc9l1.apps.googleusercontent.com"
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "741720641739-jguohedofjgqplpaordtfnvnni5n9boo.apps.googleusercontent.com"
       }
     }
   },

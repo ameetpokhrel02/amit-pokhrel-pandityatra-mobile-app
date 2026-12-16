@@ -1,246 +1,351 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, TextInput, RefreshControl } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  TextInput,
+  RefreshControl,
+  Modal,
+  StatusBar,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@/store/ThemeContext';
-import { fetchWalletBalance, requestWithdrawal, fetchPanditDashboardStats } from '@/services/pandit.service';
-import { Button } from '@/components/ui/Button';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Toast from 'react-native-toast-message';
 import dayjs from 'dayjs';
 
-export default function EarningsScreen() {
-    const { colors, theme } = useTheme();
-    const isDark = theme === 'dark';
-    const router = useRouter();
+import { useTheme } from '@/store/ThemeContext';
+import { fetchWalletBalance, requestWithdrawal, getWithdrawals } from '@/services/pandit.service';
 
-    const [loading, setLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
-    const [stats, setStats] = useState<any>(null);
-    const [wallet, setWallet] = useState<any>(null);
-    
-    // Withdrawal state
-    const [showWithdrawForm, setShowWithdrawForm] = useState(false);
-    const [withdrawAmount, setWithdrawAmount] = useState('');
-    const [bankDetails, setBankDetails] = useState('');
-    const [submitting, setSubmitting] = useState(false);
+export default function PanditWalletScreen() {
+  const router = useRouter();
+  const { colors, theme } = useTheme();
+  const isDark = theme === 'dark';
 
-    useEffect(() => {
-        loadData();
-    }, []);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [wallet, setWallet] = useState<any>({ balance: '0', pending_escrow: '0', recent_transactions: [] });
+  const [withdrawals, setWithdrawals] = useState<any[]>([]);
 
-    const loadData = async () => {
-        try {
-            setLoading(true);
-            const [profileRes, walletRes] = await Promise.allSettled([
-                fetchPanditDashboardStats(), // Currently points to wallet/ as fallback
-                fetchWalletBalance()
-            ]);
-            
-            // Handle Stats
-            if (profileRes.status === 'fulfilled') {
-                setStats(profileRes.value.data);
-            }
+  const [modalVisible, setModalVisible] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [bankDetails, setBankDetails] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-            // Handle Wallet
-            if (walletRes.status === 'fulfilled') {
-                setWallet(walletRes.value.data);
-            } else {
-                // If wallet 404s, provide a default state
-                setWallet({ balance: '0.00', recent_transactions: [] });
-                console.warn('Wallet not found, using default zero balance');
-            }
-        } catch (error) {
-            console.error('Error loading earnings data:', error);
-            // Fallback for safety
-            setWallet({ balance: '0.00', recent_transactions: [] });
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
-        }
-    };
+  const bgPaper = isDark ? colors.background : '#FAF7F2';
+  const cardBg = isDark ? colors.card : '#FFFFFF';
+  const borderSand = isDark ? colors.border : '#E6DFD3';
+  const textCharcoal = isDark ? colors.text : '#231F1A';
+  const textMuted = isDark ? colors.text + '80' : '#6E6456';
+  const accentTerracotta = '#D95D39';
 
-    const onRefresh = () => {
-        setRefreshing(true);
-        loadData();
-    };
+  const loadData = useCallback(async () => {
+    try {
+      const [walletRes, wdRes] = await Promise.allSettled([
+        fetchWalletBalance(),
+        getWithdrawals(),
+      ]);
 
-    const handleWithdrawRequest = async () => {
-        const amount = parseFloat(withdrawAmount);
-        if (isNaN(amount) || amount <= 0) {
-            Alert.alert('Invalid Amount', 'Please enter a valid amount to withdraw.');
-            return;
-        }
-        if (amount > (wallet?.balance || 0)) {
-            Alert.alert('Insufficient Balance', 'You cannot withdraw more than your current balance.');
-            return;
-        }
-        if (!bankDetails.trim()) {
-            Alert.alert('Required', 'Please enter your bank/payment details.');
-            return;
-        }
+      if (walletRes.status === 'fulfilled') {
+        setWallet(walletRes.value.data || { balance: '0', recent_transactions: [] });
+      }
+      if (wdRes.status === 'fulfilled') {
+        const list = wdRes.value.data?.results || wdRes.value.data || [];
+        setWithdrawals(Array.isArray(list) ? list : []);
+      }
+    } catch {
+      // Keep default zero state
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
-        try {
-            setSubmitting(true);
-            await requestWithdrawal({ amount, bank_details: bankDetails });
-            Alert.alert('Success', 'Your withdrawal request has been submitted and is pending approval.');
-            setShowWithdrawForm(false);
-            setWithdrawAmount('');
-            setBankDetails('');
-            loadData();
-        } catch (error: any) {
-            Alert.alert('Error', error.message || 'Failed to submit withdrawal request.');
-        } finally {
-            setSubmitting(false);
-        }
-    };
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
-    if (loading && !refreshing) {
-        return (
-            <View style={[styles.container, styles.center, { backgroundColor: colors.background }]}>
-                <ActivityIndicator size="large" color={colors.primary} />
-            </View>
-        );
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    loadData();
+  }, [loadData]);
+
+  const availableBalance = parseFloat(wallet?.balance || '0') || 0;
+  const pendingEscrow = parseFloat(wallet?.pending_escrow || '0') || 0;
+  const totalEarned = parseFloat(wallet?.total_earned || wallet?.balance || '0') || 0;
+
+  const handleWithdraw = async () => {
+    const amount = parseFloat(withdrawAmount);
+    if (isNaN(amount) || amount <= 0) {
+      Toast.show({ type: 'error', text1: 'Invalid Amount', text2: 'Enter a valid NPR amount.' });
+      return;
+    }
+    if (amount > availableBalance) {
+      Toast.show({ type: 'error', text1: 'Insufficient Balance', text2: 'Exceeds available Dakshina.' });
+      return;
+    }
+    if (!bankDetails.trim()) {
+      Toast.show({ type: 'error', text1: 'Account Required', text2: 'Enter your Bank or eSewa details.' });
+      return;
     }
 
-    return (
-        <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-            <View style={styles.header}>
-                <Text style={[styles.headerTitle, { color: colors.text }]}>Earnings & Wallet</Text>
+    try {
+      setSubmitting(true);
+      await requestWithdrawal({ amount, bank_details: bankDetails.trim() });
+      setModalVisible(false);
+      setWithdrawAmount('');
+      setBankDetails('');
+      Toast.show({ type: 'success', text1: 'Withdrawal Requested', text2: 'Pending admin settlement.' });
+      loadData();
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Request Failed',
+        text2: e?.response?.data?.detail || e?.message || 'Failed to submit withdrawal.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const historyItems = withdrawals.length > 0 ? withdrawals : wallet?.recent_transactions || [];
+
+  return (
+    <SafeAreaView edges={['top']} style={[styles.container, { backgroundColor: bgPaper }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+      <View style={styles.portalPillWrap}>
+        <View style={[styles.portalPill, { backgroundColor: isDark ? accentTerracotta + '22' : '#F3ECE2' }]}>
+          <Text style={[styles.portalPillText, { color: accentTerracotta }]}>PANDIT PORTAL</Text>
+        </View>
+      </View>
+
+      <View style={styles.header}>
+        <Text style={[styles.headerTitle, { color: textCharcoal }]}>Dakshina Wallet</Text>
+        <Text style={[styles.headerSub, { color: textMuted }]}>Earnings & Escrow Settlement</Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentTerracotta} />}
+      >
+        {/* Hero Wallet Card */}
+        <LinearGradient
+          colors={['#E86A42', '#D95D39', '#C64B28']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.heroCard}
+        >
+          <Text style={styles.heroLabel}>Available NPR Dakshina</Text>
+          <Text style={styles.heroAmount}>NPR {availableBalance.toLocaleString()}</Text>
+          <Text style={styles.heroSub}>Instant settlement via Bank Transfer or eSewa</Text>
+
+          <TouchableOpacity
+            style={styles.withdrawBtn}
+            onPress={() => setModalVisible(true)}
+            activeOpacity={0.9}
+          >
+            <MaterialCommunityIcons name="bank-outline" size={16} color={accentTerracotta} />
+            <Text style={[styles.withdrawBtnText, { color: accentTerracotta }]}>
+              Withdraw to Bank / eSewa →
+            </Text>
+          </TouchableOpacity>
+        </LinearGradient>
+
+        {/* 2-Column Escrow & Earnings Summary */}
+        <View style={styles.summaryRow}>
+          <View style={[styles.summaryCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <View style={styles.summaryTop}>
+              <Text style={[styles.summaryLabel, { color: textMuted }]}>Pending Escrow</Text>
+              <Ionicons name="lock-closed-outline" size={14} color={textMuted} />
             </View>
+            <Text style={[styles.summaryVal, { color: textCharcoal }]}>
+              NPR {pendingEscrow.toLocaleString()}
+            </Text>
+          </View>
 
-            <ScrollView 
-                contentContainerStyle={styles.content}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}
-            >
-                {/* Wallet Balance Card */}
-                <View style={[styles.walletCard, { backgroundColor: '#FF6F00' }]}>
-                    <Text style={styles.walletLabel}>Available Balance</Text>
-                    <Text style={styles.walletBalance}>NPR {wallet?.balance || '0.00'}</Text>
-                    <TouchableOpacity 
-                        style={styles.withdrawToggle}
-                        onPress={() => setShowWithdrawForm(!showWithdrawForm)}
-                    >
-                        <Text style={styles.withdrawToggleText}>
-                            {showWithdrawForm ? 'Cancel Request' : 'Request Withdrawal'}
-                        </Text>
-                        <Ionicons name={showWithdrawForm ? "close-circle" : "arrow-forward-circle"} size={20} color="#FFD700" />
-                    </TouchableOpacity>
+          <View style={[styles.summaryCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <View style={styles.summaryTop}>
+              <Text style={[styles.summaryLabel, { color: textMuted }]}>Total Dakshina</Text>
+              <Ionicons name="sparkles-outline" size={14} color={accentTerracotta} />
+            </View>
+            <Text style={[styles.summaryVal, { color: textCharcoal }]}>
+              NPR {totalEarned.toLocaleString()}
+            </Text>
+          </View>
+        </View>
+
+        {/* Payout History */}
+        <View style={styles.historyHeader}>
+          <Text style={[styles.historyTitle, { color: textCharcoal }]}>Payout & Settlement History</Text>
+          <TouchableOpacity onPress={() => router.push('/(pandit)/payout-history' as any)}>
+            <Text style={[styles.viewAllLink, { color: accentTerracotta }]}>View All</Text>
+          </TouchableOpacity>
+        </View>
+
+        {loading && historyItems.length === 0 ? (
+          <ActivityIndicator color={accentTerracotta} style={{ marginTop: 24 }} />
+        ) : historyItems.length === 0 ? (
+          <View style={[styles.emptyCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <Ionicons name="wallet-outline" size={38} color={textMuted} />
+            <Text style={[styles.emptyTitle, { color: textCharcoal }]}>No transactions yet</Text>
+            <Text style={[styles.emptySub, { color: textMuted }]}>
+              Completed puja Dakshina and withdrawals will appear here.
+            </Text>
+          </View>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {historyItems.slice(0, 8).map((item: any, idx: number) => (
+              <View key={item.id || idx} style={[styles.historyRow, { backgroundColor: cardBg, borderColor: borderSand }]}>
+                <View style={[styles.historyIconBox, { backgroundColor: '#FDF3EF' }]}>
+                  <Ionicons name="cash-outline" size={18} color={accentTerracotta} />
                 </View>
-
-                {showWithdrawForm && (
-                    <View style={[styles.formCard, { backgroundColor: colors.card }]}>
-                        <Text style={[styles.formTitle, { color: colors.text }]}>Withdrawal Request</Text>
-                        
-                        <View style={styles.inputGroup}>
-                            <Text style={[styles.inputLabel, { color: isDark ? '#AAA' : '#666' }]}>Amount (NPR)</Text>
-                            <TextInput 
-                                style={[styles.input, { backgroundColor: isDark ? '#333' : '#F9F9F9', color: colors.text }]}
-                                placeholder="0.00"
-                                placeholderTextColor={isDark ? '#777' : '#999'}
-                                keyboardType="numeric"
-                                value={withdrawAmount}
-                                onChangeText={setWithdrawAmount}
-                            />
-                        </View>
-
-                        <View style={styles.inputGroup}>
-                            <Text style={[styles.inputLabel, { color: isDark ? '#AAA' : '#666' }]}>Bank / Account Details</Text>
-                            <TextInput 
-                                style={[styles.input, { backgroundColor: isDark ? '#333' : '#F9F9F9', color: colors.text, height: 80 }]}
-                                placeholder="Bank Name, Account Number, etc."
-                                placeholderTextColor={isDark ? '#777' : '#999'}
-                                multiline
-                                textAlignVertical="top"
-                                value={bankDetails}
-                                onChangeText={setBankDetails}
-                            />
-                        </View>
-
-                        <Button 
-                            title={submitting ? "Submitting..." : "Submit Request"}
-                            onPress={handleWithdrawRequest}
-                            isLoading={submitting}
-                        />
-                    </View>
-                )}
-
-                {/* Statistics Grid */}
-                <View style={styles.statsGrid}>
-                    <View style={[styles.statBox, { backgroundColor: colors.card }]}>
-                        <Text style={[styles.statLabel, { color: isDark ? '#AAA' : '#666' }]}>Total Bookings</Text>
-                        <Text style={[styles.statValue, { color: colors.text }]}>{stats?.total_bookings || 0}</Text>
-                    </View>
-                    <View style={[styles.statBox, { backgroundColor: colors.card }]}>
-                        <Text style={[styles.statLabel, { color: isDark ? '#AAA' : '#666' }]}>Completed</Text>
-                        <Text style={[styles.statValue, { color: '#16A34A' }]}>{stats?.completed_bookings || 0}</Text>
-                    </View>
-                     <View style={[styles.statBox, { backgroundColor: colors.card }]}>
-                        <Text style={[styles.statLabel, { color: isDark ? '#AAA' : '#666' }]}>Total Earnings</Text>
-                        <Text style={[styles.statValue, { color: '#FF6F00' }]}>NPR {stats?.total_earnings || 0}</Text>
-                    </View>
-                    <View style={[styles.statBox, { backgroundColor: colors.card }]}>
-                        <Text style={[styles.statLabel, { color: isDark ? '#AAA' : '#666' }]}>Pending</Text>
-                        <Text style={[styles.statValue, { color: '#D97706' }]}>{stats?.pending_bookings || 0}</Text>
-                    </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.historyRowTitle, { color: textCharcoal }]} numberOfLines={1}>
+                    {item.description || `Payout #${item.id || idx + 1}`}
+                  </Text>
+                  <Text style={[styles.historyRowMeta, { color: textMuted }]}>
+                    {item.status || 'Settled'} • {dayjs(item.created_at || item.requested_at).format('DD MMM, YYYY')}
+                  </Text>
                 </View>
+                <Text style={[styles.historyAmt, { color: '#16A34A' }]}>
+                  NPR {parseFloat(item.amount || '0').toLocaleString()}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
 
-                {/* Transaction History Placeholder */}
-                <View style={styles.historyHeader}>
-                    <Text style={[styles.historyTitle, { color: colors.text }]}>Recent Transactions</Text>
-                    <TouchableOpacity onPress={() => router.push('/(pandit)/payout-history' as any)}>
-                        <Text style={{ color: colors.primary, fontWeight: '600' }}>See All</Text>
-                    </TouchableOpacity>
-                </View>
-                
-                {wallet?.recent_transactions?.length > 0 ? (
-                    wallet.recent_transactions.map((tx: any) => (
-                        <View key={tx.id} style={[styles.txItem, { backgroundColor: colors.card, borderBottomColor: isDark ? '#333' : '#EEE' }]}>
-                            <View>
-                                <Text style={[styles.txTitle, { color: colors.text }]}>{tx.type === 'EARNING' ? 'Booking Completion' : 'Withdrawal'}</Text>
-                                <Text style={styles.txDate}>{dayjs(tx.timestamp).format('MMM D, YYYY')}</Text>
-                            </View>
-                            <Text style={[styles.txAmount, { color: tx.type === 'EARNING' ? '#16A34A' : '#DC2626' }]}>
-                                {tx.type === 'EARNING' ? '+' : '-'} NPR {tx.amount}
-                            </Text>
-                        </View>
-                    ))
+      {/* Withdrawal Modal */}
+      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => setModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderSand }]}>
+            <Text style={[styles.modalTitle, { color: textCharcoal }]}>Withdraw Dakshina</Text>
+            <Text style={[styles.modalSub, { color: textMuted }]}>
+              Available: NPR {availableBalance.toLocaleString()}
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: bgPaper, borderColor: borderSand, color: textCharcoal }]}
+              placeholder="Amount in NPR"
+              placeholderTextColor={textMuted}
+              keyboardType="numeric"
+              value={withdrawAmount}
+              onChangeText={setWithdrawAmount}
+            />
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: bgPaper, borderColor: borderSand, color: textCharcoal }]}
+              placeholder="Bank Name & A/C or eSewa ID"
+              placeholderTextColor={textMuted}
+              value={bankDetails}
+              onChangeText={setBankDetails}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: borderSand }]}
+                onPress={() => setModalVisible(false)}
+              >
+                <Text style={[styles.modalCancelText, { color: textCharcoal }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalConfirmBtn, { backgroundColor: accentTerracotta }]}
+                onPress={handleWithdraw}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                    <View style={styles.emptyContainer}>
-                        <Ionicons name="receipt-outline" size={48} color={isDark ? '#444' : '#DDD'} />
-                        <Text style={[styles.emptyText, { color: isDark ? '#666' : '#AAA' }]}>No recent transactions</Text>
-                    </View>
+                  <Text style={styles.modalConfirmText}>Submit</Text>
                 )}
-            </ScrollView>
-        </SafeAreaView>
-    );
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1 },
-    center: { justifyContent: 'center', alignItems: 'center' },
-    header: { padding: 20, paddingBottom: 10 },
-    headerTitle: { fontSize: 24, fontWeight: 'bold' },
-    content: { padding: 20, paddingBottom: 40 },
-    walletCard: { padding: 24, borderRadius: 24, marginBottom: 20, elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 8 },
-    walletLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 14, marginBottom: 4 },
-    walletBalance: { color: '#FFF', fontSize: 32, fontWeight: 'bold', marginBottom: 24 },
-    withdrawToggle: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.2)', alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, gap: 8 },
-    withdrawToggleText: { color: '#FFF', fontWeight: 'bold', fontSize: 14 },
-    formCard: { padding: 20, borderRadius: 16, marginBottom: 20, borderWidth: 1, borderColor: 'rgba(0,0,0,0.05)' },
-    formTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 16 },
-    inputGroup: { marginBottom: 16 },
-    inputLabel: { fontSize: 12, fontWeight: 'bold', marginBottom: 6 },
-    input: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, fontSize: 16 },
-    statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 30 },
-    statBox: { flex: 1, minWidth: '45%', padding: 16, borderRadius: 16, elevation: 1 },
-    statLabel: { fontSize: 12, marginBottom: 4 },
-    statValue: { fontSize: 18, fontWeight: 'bold' },
-    historyHeader: { marginBottom: 16 },
-    historyTitle: { fontSize: 18, fontWeight: 'bold' },
-    txItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1 },
-    txTitle: { fontSize: 15, fontWeight: '600' },
-    txDate: { fontSize: 12, color: '#888', marginTop: 2 },
-    txAmount: { fontSize: 16, fontWeight: 'bold' },
-    emptyContainer: { alignItems: 'center', marginTop: 40 },
-    emptyText: { marginTop: 12, fontSize: 16 },
+  container: { flex: 1 },
+  portalPillWrap: { alignItems: 'center', paddingTop: 6, paddingBottom: 4 },
+  portalPill: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999 },
+  portalPillText: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  header: { paddingHorizontal: 18, paddingBottom: 12 },
+  headerTitle: { fontSize: 19, fontWeight: '800' },
+  headerSub: { fontSize: 12, fontWeight: '500', marginTop: 2 },
+  scrollContent: { paddingHorizontal: 18, paddingBottom: 100 },
+  heroCard: { borderRadius: 18, padding: 18, marginBottom: 14 },
+  heroLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 12.5, fontWeight: '600' },
+  heroAmount: { color: '#FFFFFF', fontSize: 28, fontWeight: '900', marginTop: 4 },
+  heroSub: { color: 'rgba(255,255,255,0.88)', fontSize: 11.5, marginTop: 4, marginBottom: 14 },
+  withdrawBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  withdrawBtnText: { fontSize: 13.5, fontWeight: '800' },
+  summaryRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  summaryCard: { flex: 1, borderRadius: 14, borderWidth: 1, padding: 12 },
+  summaryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  summaryLabel: { fontSize: 11.5, fontWeight: '600' },
+  summaryVal: { fontSize: 16, fontWeight: '900' },
+  historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  historyTitle: { fontSize: 16, fontWeight: '800' },
+  viewAllLink: { fontSize: 12.5, fontWeight: '700' },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  historyIconBox: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  historyRowTitle: { fontSize: 13.5, fontWeight: '700' },
+  historyRowMeta: { fontSize: 11.5, marginTop: 2 },
+  historyAmt: { fontSize: 13.5, fontWeight: '800' },
+  emptyCard: { borderRadius: 16, borderWidth: 1, padding: 28, alignItems: 'center', gap: 6 },
+  emptyTitle: { fontSize: 15, fontWeight: '800' },
+  emptySub: { fontSize: 12.5, textAlign: 'center' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: { borderRadius: 18, borderWidth: 1, padding: 20, gap: 12 },
+  modalTitle: { fontSize: 17, fontWeight: '800' },
+  modalSub: { fontSize: 13 },
+  modalInput: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  modalCancelBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: { fontSize: 14, fontWeight: '700' },
+  modalConfirmBtn: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  modalConfirmText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
 });

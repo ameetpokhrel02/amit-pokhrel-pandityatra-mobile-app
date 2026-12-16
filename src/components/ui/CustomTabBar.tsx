@@ -33,9 +33,6 @@ export const CustomTabBar: React.FC<CustomTabBarProps> = ({ state, descriptors, 
     } else if (role === 'vendor') {
       switch (routeName) {
         case 'index':
-          iconName = focused ? 'view-dashboard' : 'view-dashboard-outline';
-          usesMaterial = true;
-          break;
         case 'products/index':
           iconName = 'package-variant-closed';
           usesMaterial = true;
@@ -43,16 +40,20 @@ export const CustomTabBar: React.FC<CustomTabBarProps> = ({ state, descriptors, 
         case 'orders/index':
           iconName = focused ? 'receipt' : 'receipt-outline';
           break;
+        case 'payouts':
+          iconName = focused ? 'wallet' : 'wallet-outline';
+          break;
         case 'profile':
-          iconName = focused ? 'store' : 'store-outline';
-          usesMaterial = true;
+          iconName = focused ? 'person' : 'person-outline';
           break;
       }
     } else {
       // pandit
       switch (routeName) {
-        case 'index': iconName = focused ? 'grid' : 'grid-outline'; break;
+        case 'index':
         case 'bookings': iconName = focused ? 'calendar' : 'calendar-outline'; break;
+        case 'live-rooms': iconName = focused ? 'videocam' : 'videocam-outline'; break;
+        case 'earnings': iconName = focused ? 'wallet' : 'wallet-outline'; break;
         case 'services':
         case 'services/index': iconName = focused ? 'sparkles' : 'sparkles-outline'; break;
         case 'chat':
@@ -81,10 +82,11 @@ export const CustomTabBar: React.FC<CustomTabBarProps> = ({ state, descriptors, 
   const getLabel = (routeName: string) => {
     if (role === 'vendor') {
       switch (routeName) {
-        case 'index': return 'Dashboard';
-        case 'products/index': return 'Products';
+        case 'index':
+        case 'products/index': return 'Inventory';
         case 'orders/index': return 'Orders';
-        case 'profile': return 'Profile';
+        case 'payouts': return 'Payouts';
+        case 'profile': return 'Shop Profile';
         default: return routeName;
       }
     }
@@ -93,6 +95,8 @@ export const CustomTabBar: React.FC<CustomTabBarProps> = ({ state, descriptors, 
       case 'pandits': return 'Pandits';
       case 'bookings':
       case 'bookings/index': return 'Bookings';
+      case 'live-rooms': return 'Live Rooms';
+      case 'earnings': return 'Wallet';
       case 'shop':
       case 'shop/index': return 'Shop';
       case 'profile': return 'Profile';

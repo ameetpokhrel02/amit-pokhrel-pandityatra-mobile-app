@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { Ionicons } from '@expo/vector-icons';
 
 interface AskAiBannerProps {
   onPress: () => void;
@@ -12,7 +13,7 @@ export const AskAiBanner = ({ onPress }: AskAiBannerProps) => {
     <View style={styles.wrap}>
       <TouchableOpacity activeOpacity={0.9} onPress={onPress} accessibilityRole="button" accessibilityLabel="Ask AI Ritual Guide">
         <LinearGradient
-          colors={['#F97316', '#EA580C', '#C2410C']}
+          colors={['#E86A42', '#D95D39', '#C64B28']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.card}
@@ -38,8 +39,12 @@ export const AskAiBanner = ({ onPress }: AskAiBannerProps) => {
             </View>
           </View>
 
-          <View style={styles.iconWrap}>
-            <MaterialCommunityIcons name="robot-happy-outline" size={44} color="#FFF" />
+          <View style={styles.mascotWrap}>
+            <Image
+              source={require('@/assets/images/pandit-mascot.png')}
+              style={styles.mascotImage}
+              contentFit="contain"
+            />
           </View>
         </LinearGradient>
       </TouchableOpacity>
@@ -48,18 +53,21 @@ export const AskAiBanner = ({ onPress }: AskAiBannerProps) => {
 };
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 24, marginTop: 28 },
+  wrap: { paddingHorizontal: 24, marginTop: 18 },
   card: {
-    borderRadius: 24,
-    padding: 20,
+    borderRadius: 22,
+    paddingLeft: 20,
+    paddingRight: 6,
+    paddingVertical: 18,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
+    minHeight: 148,
   },
   circle: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.12)' },
   circleLg: { width: 160, height: 160, right: -40, top: -50 },
   circleSm: { width: 80, height: 80, right: 70, bottom: -40 },
-  content: { flex: 1, paddingRight: 12 },
+  content: { flex: 1, paddingRight: 8 },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -71,28 +79,29 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   badgeText: { color: '#FFF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  title: { color: '#FFF', fontSize: 18, fontWeight: '900', marginTop: 10, lineHeight: 24 },
-  body: { color: 'rgba(255,255,255,0.9)', fontSize: 12, lineHeight: 18, marginTop: 4 },
+  title: { color: '#FFF', fontSize: 18, fontWeight: '900', marginTop: 8, lineHeight: 23 },
+  body: { color: 'rgba(255,255,255,0.92)', fontSize: 12, lineHeight: 17, marginTop: 4 },
   cta: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
     backgroundColor: '#FFF',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 12,
-    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 12,
   },
-  ctaText: { color: '#EA580C', fontWeight: '800', fontSize: 13 },
-  iconWrap: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
+  ctaText: { color: '#D95D39', fontWeight: '800', fontSize: 13 },
+  mascotWrap: {
+    width: 108,
+    height: 136,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    marginBottom: -18,
+  },
+  mascotImage: {
+    width: 108,
+    height: 136,
   },
 });
